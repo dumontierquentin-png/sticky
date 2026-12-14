@@ -1747,7 +1747,10 @@ document.addEventListener('change', e => {
 });
 addEventListener('hashchange', () => { if (sheetOpen) { sheetOpen = false; $('#sheet').classList.remove('on'); $('#veil').classList.remove('on'); } scrollTo(0, 0); render(); });
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; render(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+// au retour du sélecteur de fichiers (Android), ne pas redessiner : ça remplacerait le champ fichier avant qu'il reçoive le fichier choisi
+let filePick = false;
+document.addEventListener('click', e => { if (e.target.matches && e.target.matches('input[type=file]')) filePick = true; }, true);
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (filePick) { filePick = false; return; } render(); });
 
 if (!S.set.since) { S.set.since = today(); save(); }
 render();
