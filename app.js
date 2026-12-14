@@ -462,7 +462,7 @@ function vCultureOne(id) {
   ${Object.keys(vars).length ? `<div class="card">${Object.entries(vars).map(([nm, n]) => { const pp = c.harvest && c.harvest.per ? (c.seeds || []).filter(r => seedName(r.id) === nm).reduce((a, r) => a + num(c.harvest.per[r.id]), 0) : 0;
     return `<div class="row" style="padding:5px 0"><span class="grow">${withType(nm)}</span>${pp ? `<span class="small" style="color:var(--green);margin-inline-end:10px">${nf(pp)} ${esc(c.harvest.unit || '')}</span>` : ''}<b>×${n}</b></div>`; }).join('')}</div>` : '<p class="mute">Aucune graine.</p>'}
   ${!fin ? `<h2>À venir</h2>${days.length ? `<div class="list">${days.map(d => `<div class="card"><p style="font-weight:600;text-transform:capitalize;margin-bottom:4px">${d === t ? 'Aujourd\'hui' : fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}</p>${dayRows(ev[d])}</div>`).join('')}</div>` : '<p class="mute">Rien dans les 7 prochains jours.</p>'}` : ''}
-  ${ferts.length ? `<h2>Engrais</h2><div class="card small">${ferts.map(f => `<div style="padding:4px 0"><b>${esc(f.name)}</b> <span class="mute">${(f.rules || []).map(r => `${r.phase === 'flo' ? 'flo' : 'croiss.'} sem. ${esc(r.weeks)} · ${esc(r.dose)} ${f.doseUnit === 'ml' ? 'ml' : 'ml/L'}${num(r.n) > 1 ? ' · 1 arrosage sur ' + esc(r.n) : ''}`).join(' ; ')}</span></div>`).join('')}</div>` : ''}
+  ${ferts.length ? `<h2>Engrais</h2><div class="card small">${ferts.map(f => `<div style="padding:4px 0"><b>${esc(f.name)}</b> <span class="mute">${(f.rules || []).map(r => `${r.phase === 'flo' ? 'flo' : 'croiss.'} sem. ${esc(r.weeks)} · ${esc(r.dose)} ${esc(doseU(f))}${num(r.n) > 1 ? ' · 1 arrosage sur ' + esc(r.n) : ''}`).join(' ; ')}</span></div>`).join('')}</div>` : ''}
   ${jars.length ? `<h2>Curing</h2><a class="card small" href="#curing" style="display:block;text-decoration:none;color:inherit">${jars.map(([sid, j]) => `<div class="row" style="padding:3px 0"><span class="grow">${esc(seedName(sid))}</span><span class="mute">${jarState(j)}${j.start ? ' · ' + opensTot(j) + ' ouverture' + (opensTot(j) > 1 ? 's' : '') : ''}</span></div>`).join('')}</a>` : ''}
   ${ph.length ? `<div class="row" style="margin:28px 0 12px"><h2 class="grow" style="margin:0">Photos <span class="mute small" style="font-weight:400">· ${ph.length}</span></h2><a class="pill" href="#journal-${esc(c.id)}" style="text-decoration:none">Tout voir</a></div>${thumbs(ph.slice(0, 6))}` : ''}
   ${c.notes ? `<h2>Notes</h2><div class="card">${esc(c.notes)}</div>` : ''}
@@ -1382,6 +1382,7 @@ function fertForm(f) {
   openSheet(`<h2>${isNew ? 'Nouvel engrais' : 'Modifier l\'engrais'}</h2>
     ${field('Nom', `<input id="fName" value="${esc(f.name)}" placeholder="Ex. Engrais floraison">`)}
     ${field('La dose est donnée en', `<select id="fDU"><option value="mlL" ${f.doseUnit !== 'ml' ? 'selected' : ''}>Par litre d'eau (ex. 4 ml/L)</option><option value="ml" ${f.doseUnit === 'ml' ? 'selected' : ''}>Par arrosage entier (ex. 8 ml dans l'arrosoir)</option></select>`, '')}
+    ${field('Unité de la dose', `<select id="fUnit"><option value="ml" ${f.unit !== 'cuil.' ? 'selected' : ''}>Millilitres (liquide)</option><option value="cuil." ${f.unit === 'cuil.' ? 'selected' : ''}>Cuillerées (poudre)</option></select>`, '')}
     <label><span>Règles (chaque période peut avoir sa dose et sa fréquence)</span></label>
     <div id="fRules" class="list" style="margin:-6px 0 10px"></div>
     <button type="button" class="btn" id="fAddRule" style="width:100%;margin-bottom:6px">+ Ajouter une règle</button>
@@ -1389,7 +1390,7 @@ function fertForm(f) {
     ${S.cultures.length ? field('Pour quelles cultures', `<div class="checks" id="fOnly">${S.cultures.map(c => `<label><input type="checkbox" value="${esc(c.id)}" ${(f.only || []).includes(c.id) ? 'checked' : ''}>${esc(c.name)}</label>`).join('')}</div>`, 'Rien de coché = toutes les cultures.') : ''}
     <div class="btns"><button class="btn main" id="fSave">Enregistrer</button><button class="btn" id="cancel">Annuler</button>${isNew ? '' : '<button class="btn danger" id="fDel">Supprimer</button>'}</div>`,
     () => {
-      const unitLbl = () => $('#fDU').value !== 'ml' ? 'ml/L' : 'ml';
+      const unitLbl = () => { const u = $('#fUnit').value || 'ml'; return $('#fDU').value !== 'ml' ? u + '/L' : u; };
       const draw = () => {
         $('#fRules').innerHTML = rules.map((r, i) => `<div class="card rule">
           <div class="row" style="margin-bottom:10px"><b class="grow">Règle ${i + 1}</b><button type="button" class="back" data-rdel="${i}" aria-label="Retirer la règle" style="font-size:18px">×</button></div>
@@ -1404,11 +1405,11 @@ function fertForm(f) {
       $('#fRules').oninput = $('#fRules').onchange = e => { const t = e.target.dataset.rf; if (!t) return; const [k, i] = t.split(':'); rules[i][k] = e.target.value; };
       $('#fRules').onclick = e => { const b = e.target.closest('[data-rdel]'); if (!b) return; e.stopPropagation(); rules.splice(+b.dataset.rdel, 1); draw(); };
       $('#fAddRule').onclick = e => { e.stopPropagation(); const l = rules[rules.length - 1]; rules.push({ phase: l ? l.phase : 'cul', weeks: '', dose: l ? l.dose : '', n: l ? l.n : 1 }); draw(); };
-      $('#fDU').onchange = draw;
+      $('#fDU').onchange = $('#fUnit').onchange = draw;
       $('#fSave').onclick = () => {
         const bad = rules.findIndex(r => !parseWeeks(r.weeks).length);
         if (bad >= 0) return toast(`Règle ${bad + 1} : indique les semaines, ex. 1-2`);
-        const d = { name: val('fName') || 'Engrais', unit: f.unit || 'ml', doseUnit: val('fDU'), rules: rules.map(r => ({ phase: r.phase === 'flo' ? 'flo' : 'cul', weeks: r.weeks, dose: r.dose, n: +r.n || 1 })),
+        const d = { name: val('fName') || 'Engrais', unit: val('fUnit') || 'ml', doseUnit: val('fDU'), rules: rules.map(r => ({ phase: r.phase === 'flo' ? 'flo' : 'cul', weeks: r.weeks, dose: r.dose, n: +r.n || 1 })),
           only: [...document.querySelectorAll('#fOnly input:checked')].map(i => i.value) };
         if (isNew) S.ferts.push({ id: uid(), ...d }); else Object.assign(f, d);
         save(); closeSheet(); render(); toast('Enregistré');
