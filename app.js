@@ -1,6 +1,10 @@
 {
+// copie passée dans l'adresse (#import=...) : lue au démarrage, jamais envoyée au serveur (partie après #)
+const IMPORT_LINK = (location.hash || '').startsWith('#import=') ? location.hash.slice(8) : '';
+if (IMPORT_LINK) history.replaceState(null, '', location.pathname + location.search);
 // ---------- Données (stockées sur le téléphone) ----------
 const KEY = 'mes-cultures-v1';
+const APP_V = 22;
 const blank = () => ({ cultures: [], seeds: [], ferts: [], notes: [], memos: [], done: {}, set: { dur: 90, flo: 60, floLen: 60, water: 3 } });
 let S = load();
 function load() {
@@ -550,7 +554,8 @@ function vReglages() {
   <h2>Copie de secours</h2>
   <div class="card"><p class="small mute">Tout est enregistré dans le téléphone, nulle part ailleurs. Photos comprises. Si tu effaces les données de Chrome pour l'appli ou changes de téléphone, tout part. Fais une copie de temps en temps : elle contient aussi les photos.</p>
     <p class="small" style="margin-top:8px">Dernière copie : <b>${S.set.lastBackup ? fmt(S.set.lastBackup, { day: 'numeric', month: 'long', year: 'numeric' }) : 'jamais'}</b> <span class="mute">· rappel sur l'accueil au bout de 30 jours</span></p>
-    <div class="btns"><button class="btn" id="exp">Enregistrer une copie</button><label class="btn" style="margin:0">Restaurer une copie<input type="file" id="imp" accept=".json,application/json" hidden></label></div></div>
+    <div class="btns"><button class="btn" id="exp">Enregistrer une copie</button><button class="btn" id="imp">Restaurer une copie</button></div>
+    <p class="hint" style="margin:8px 0 0">Version de l'appli : ${APP_V}</p></div>
   <h2>Code d'accès</h2>
   <div class="card"><p class="small mute">Le code bloque l'écran à l'ouverture et quand tu reviens dans l'appli après 30 secondes. Il ne chiffre pas les données : c'est un verrou d'écran, pas un coffre-fort.</p>
     <div class="btns"><button class="btn" id="chCode">Changer le code</button><button class="btn" id="chRecov">Changer la question de secours</button></div>
@@ -1720,6 +1725,7 @@ document.addEventListener('click', e => {
     case 'addMemo': return memoForm();
     case 'goToday': selDay = today(); month = new Date(pd(selDay).getFullYear(), pd(selDay).getMonth(), 1); return render();
     case 'exp': return exportAll();
+    case 'imp': filePick = true; picking = true; IMP.value = ''; return IMP.click();
     case 'ics': return exportIcs();
     case 'chCode': return lockScreen(true);
     case 'chRecov': return lockScreen(true, 'recov');
@@ -1737,13 +1743,6 @@ document.addEventListener('change', e => {
   if (e.target.dataset.photo && e.target.files.length) { addPhotos(e.target.dataset.photo, [...e.target.files]); e.target.value = ''; }
   if (id === 'sSeedMin') { S.set.seedMin = Math.max(1, num(e.target.value) || 9); S.set.seedArmed = seedTotal() > S.set.seedMin ? 1 : S.set.seedArmed; save(); render(); toast('Enregistré'); }
   if (id === 'icsH') { S.set.icsH = e.target.value || '18:00'; save(); }
-  if (id === 'imp' && e.target.files[0]) {
-    e.target.files[0].text().then(t => {
-      const d = JSON.parse(t);
-      if (!d || !Array.isArray(d.cultures)) throw 0;
-      return importAll(d);
-    }).catch(() => toast('Ce fichier n\'est pas une copie valable'));
-  }
 });
 addEventListener('hashchange', () => { if (sheetOpen) { sheetOpen = false; $('#sheet').classList.remove('on'); $('#veil').classList.remove('on'); } scrollTo(0, 0); render(); });
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; render(); });
@@ -1753,6 +1752,29 @@ document.addEventListener('click', e => { if (e.target.matches && e.target.match
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (filePick) { filePick = false; return; } render(); });
 
 if (!S.set.since) { S.set.since = today(); save(); }
+// champ fichier de « Restaurer une copie » : créé une seule fois, hors de #app, pour qu'un nouvel affichage ne le remplace jamais
+const IMP = document.createElement('input'); IMP.type = 'file'; IMP.hidden = true; document.body.appendChild(IMP);
+IMP.addEventListener('change', async () => {
+  const file = IMP.files && IMP.files[0]; if (!file) return;
+  let t = '';
+  try { t = await file.text(); } catch (e) { return alert('Impossible de lire le fichier « ' + file.name + ' » : ' + e.message); }
+  restoreText(t, file.name);
+});
+async function restoreText(t, nm) {
+  let d;
+  try { d = JSON.parse(t); } catch (e) { return alert('Ce fichier n\'est pas une copie Sticky (' + (nm || 'sans nom') + ').\nDébut du fichier : ' + String(t).slice(0, 80)); }
+  if (!d || !Array.isArray(d.cultures)) return alert('Ce fichier ne contient pas de données Sticky (' + (nm || 'sans nom') + ').');
+  if (!confirm('Remplacer toutes les données de l\'appli par cette copie ?\n' + d.cultures.length + ' culture(s), ' + (d.seeds || []).length + ' sachet(s) de graines, ' + (d.ferts || []).length + ' engrais.')) return;
+  try { await importAll(d); location.hash = ''; render(); alert('Copie restaurée.'); } catch (e) { alert('La restauration a échoué : ' + e.message); }
+}
+if (IMPORT_LINK) (async () => {
+  try {
+    const b64 = IMPORT_LINK.replace(/-/g, '+').replace(/_/g, '/'), bin = atob(b64 + '==='.slice((b64.length + 3) % 4));
+    const bytes = Uint8Array.from(bin, ch => ch.charCodeAt(0));
+    const t = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    restoreText(t, 'lien');
+  } catch (e) { alert('Le lien de restauration est abîmé : ' + e.message); }
+})();
 render();
 lockScreen();
 loadPhotos();
