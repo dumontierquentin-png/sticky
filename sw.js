@@ -1,5 +1,5 @@
 // Garde l'appli en mémoire sur le téléphone pour qu'elle marche sans internet.
-const V = 'cultures-v21';
+const V = 'cultures-v22';
 const FILES = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
