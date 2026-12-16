@@ -4,7 +4,7 @@ const IMPORT_LINK = (location.hash || '').startsWith('#import=') ? location.hash
 if (IMPORT_LINK) history.replaceState(null, '', location.pathname + location.search);
 // ---------- Données (stockées sur le téléphone) ----------
 const KEY = 'mes-cultures-v1';
-const APP_V = 22;
+const APP_V = 23;
 const blank = () => ({ cultures: [], seeds: [], ferts: [], notes: [], memos: [], done: {}, set: { dur: 90, flo: 60, floLen: 60, water: 3 } });
 let S = load();
 function load() {
@@ -427,6 +427,49 @@ function vCultures() {
   <button class="fab" id="addCult" aria-label="Nouvelle culture">+</button>`;
 }
 
+// durée de floraison d'une culture : moyenne de toutes ses graines (pondérée par le nombre), sinon la durée actuelle
+function floDaysOf(c) {
+  let sum = 0, cnt = 0;
+  for (const r of c.seeds || []) { const sd = S.seeds.find(x => x.id === r.id), fd = sd ? num(sd.floDays) : 0, n = num(r.n) || 1; if (fd) { sum += fd * n; cnt += n; } }
+  if (cnt) return { days: Math.round(sum / cnt), from: 'graines', cnt };
+  if (c.flo && c.end && c.end > c.flo) return { days: diff(c.flo, c.end), from: 'actuelle' };
+  return { days: null };
+}
+// changer le début de floraison : la fin se recalcule toute seule
+function floSheet(c) {
+  const t = today(), k = floDaysOf(c);
+  const draw = () => {
+    const f = val('fDate'), end = f && k.days !== null ? addD(f, k.days) : '';
+    $('#fInfo').innerHTML = !f ? '' : f < c.start ? '<span style="color:var(--red)">Avant le début de la culture : impossible.</span>'
+      : `Croissance : <b>${diff(c.start, f)} j</b> <span class="mute">(avant : ${c.flo ? diff(c.start, c.flo) + ' j' : '—'})</span><br>
+        Floraison : <b>${k.days ?? '?'} j</b> <span class="mute">${k.from === 'graines' ? `(moyenne de tes ${k.cnt} graines)` : k.from === 'actuelle' ? '(durée actuelle, aucune graine n\'a de durée)' : ''}</span><br>
+        Nouvelle fin prévue : <b style="color:var(--green)">${end ? fmt(end, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }) : '—'}</b> <span class="mute">(avant : ${c.end ? fmt(c.end, { day: 'numeric', month: 'short' }) : '—'})</span>`;
+  };
+  openSheet(`<h2>Début de floraison</h2>
+    <p class="mute small" style="margin-bottom:12px">${esc(c.name)} · actuellement le ${c.flo ? fmt(c.flo, { weekday: 'long', day: 'numeric', month: 'long' }) : '—'}</p>
+    <div class="btns" style="margin:0 0 12px">${[-7, -3, -1, 1, 3, 7].map(n => `<button type="button" class="btn" data-fs="${n}" style="flex:1;padding:0 8px">${n > 0 ? '+' : '−'}${Math.abs(n)} j</button>`).join('')}</div>
+    ${field('Nouvelle date', `<input type="date" id="fDate" value="${esc(c.flo || t)}" min="${esc(c.start)}">`)}
+    <button type="button" class="btn" id="fToday" style="width:100%;margin:-4px 0 14px">Lancer la floraison aujourd'hui</button>
+    <div class="card small" id="fInfo"></div>
+    <p class="hint" style="margin-top:10px">Les engrais « semaines de floraison » suivent la nouvelle date. Ce qui est déjà coché reste dans l'historique.</p>
+    <div class="btns"><button class="btn main" id="fSave">Enregistrer</button><button class="btn" id="cancel">Annuler</button></div>`, () => {
+    draw();
+    $('#fDate').oninput = $('#fDate').onchange = draw;
+    $('#fToday').onclick = e => { e.stopPropagation(); $('#fDate').value = t; draw(); };
+    $('#sheetIn').querySelectorAll('[data-fs]').forEach(b => b.onclick = e => { e.stopPropagation(); $('#fDate').value = addD(val('fDate') || c.flo || t, +b.dataset.fs); draw(); });
+    $('#cancel').onclick = () => closeSheet();
+    $('#fSave').onclick = () => {
+      const f = val('fDate');
+      if (!f) return toast('Choisis une date');
+      if (f < c.start) return toast('Avant le début de la culture');
+      if (k.days === null) return toast('Aucune durée de floraison connue : mets-la dans Graines');
+      const u = snap('Dates remises comme avant');
+      c.flo = f; c.end = addD(f, k.days);
+      save(); closeSheet(); render(); toast(`Floraison le ${fmt(f, { day: 'numeric', month: 'short' })} · fin le ${fmt(c.end, { day: 'numeric', month: 'short' })}`, u);
+    };
+  });
+}
+
 // fiche détaillée d'une culture (lecture) ; la modification passe par le bouton « Modifier »
 function vCultureOne(id) {
   const c = S.cultures.find(x => x.id === id);
@@ -456,6 +499,7 @@ function vCultureOne(id) {
     <p class="mute small">${left === null ? 'Pas de date de fin' : fin ? 'Culture terminée le ' + fmt(realEnd(c), { day: 'numeric', month: 'long', year: 'numeric' }) : left > 0 ? `Récolte prévue dans ${left} j` : left === 0 ? 'Récolte prévue aujourd\'hui' : `Récolte en retard de ${-left} j`}</p>
     ${tot ? `<div class="prog" style="margin-top:14px"><i style="width:${pct}%;background:${col}"></i>${fp !== null ? `<s style="left:${fp}%"></s>` : ''}</div>
     <div class="row small mute"><span class="grow">${fmt(c.start, { day: 'numeric', month: 'short' })}</span>${c.flo ? `<span class="grow" style="text-align:center;color:var(--violet)">Flo ${fmt(c.flo, { day: 'numeric', month: 'short' })}</span>` : ''}<span>${fmt(c.end, { day: 'numeric', month: 'short' })}</span></div>` : ''}
+    ${!locked(c) && !fin ? `<button class="btn floBtn" data-flo="${esc(c.id)}">${c.flo && c.flo <= t ? 'Corriger le début de floraison' : 'Changer le début de floraison'}</button>` : ''}
   </div>
   <div class="btns" style="margin-top:14px">${locked(c) ? `<button class="btn main" data-share="${esc(c.id)}" style="flex:1">Partager</button><button class="btn" data-redo="${esc(c.id)}" style="flex:1">Refaire</button>` : `<button class="btn main" data-cult="${esc(c.id)}" style="flex:1">Modifier</button>`}<a class="btn" href="#journal-${esc(c.id)}" style="flex:1">Journal</a>${c.start <= t ? `<button class="btn" data-harv="${esc(c.id)}" style="flex:1">Récolte</button>` : ''}</div>
   <div class="stats3" style="margin-top:14px">
@@ -1696,6 +1740,7 @@ document.addEventListener('click', e => {
   if (d.qwater) return closeAnd(() => waterSheet());
   if (d.go) return goAfterSheet(d.go);
   if (d.redo) { const c = S.cultures.find(x => x.id === d.redo); return c && cultForm(null, c); }
+  if (d.flo) { const c = S.cultures.find(x => x.id === d.flo); return c && floSheet(c); }
   if (d.ph) return photoView(d.ph);
   if (d.memo) return memoForm((S.memos || []).find(m => m.id === d.memo));
   if (d.amode) { albumMode = d.amode; return render(); }
