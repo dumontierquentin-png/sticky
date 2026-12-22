@@ -4,7 +4,7 @@ const IMPORT_LINK = (location.hash || '').startsWith('#import=') ? location.hash
 if (IMPORT_LINK) history.replaceState(null, '', location.pathname + location.search);
 // ---------- Données (stockées sur le téléphone) ----------
 const KEY = 'mes-cultures-v1';
-const APP_V = 23;
+const APP_V = 24;
 const blank = () => ({ cultures: [], seeds: [], ferts: [], notes: [], memos: [], done: {}, set: { dur: 90, flo: 60, floLen: 60, water: 3 } });
 let S = load();
 function load() {
@@ -601,7 +601,9 @@ function vReglages() {
     <div class="btns"><button class="btn" id="exp">Enregistrer une copie</button><button class="btn" id="imp">Restaurer une copie</button></div>
     <p class="hint" style="margin:8px 0 0">Version de l'appli : ${APP_V}</p></div>
   <h2>Code d'accès</h2>
-  <div class="card"><p class="small mute">Le code bloque l'écran à l'ouverture et quand tu reviens dans l'appli après 30 secondes. Il ne chiffre pas les données : c'est un verrou d'écran, pas un coffre-fort.</p>
+  <div class="card"><p class="small mute">Une fois le code tapé, il n'est plus demandé pendant le délai choisi ci-dessous, même si tu rafraîchis ou quittes l'appli. Il ne chiffre pas les données : c'est un verrou d'écran, pas un coffre-fort.</p>
+    <label style="margin:12px 0 0"><span>Redemander le code</span><select id="sLock">${[[0, 'À chaque fois (rafraîchir ou revenir dans l\'appli)'], [1, 'Après 1 minute'], [5, 'Après 5 minutes'], [15, 'Après 15 minutes'], [30, 'Après 30 minutes'], [60, 'Après 1 heure']].map(([v, l]) => `<option value="${v}" ${lockMin() === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <p class="hint" style="margin:6px 0 0">Compté depuis le moment où tu as tapé le code. Pendant ce temps, quelqu'un qui prend ton téléphone déverrouillé entre dans l'appli sans code.</p>
     <div class="btns"><button class="btn" id="chCode">Changer le code</button><button class="btn" id="chRecov">Changer la question de secours</button></div>
     <div id="bioBox" class="btns">${lockData && lockData.bio ? '<span class="pill">Empreinte activée</span><button class="btn" id="bioOff">Désactiver l\'empreinte</button>' : ''}</div>
     <p class="hint" id="bioHint" style="margin:8px 0 0"></p></div>
@@ -1635,7 +1637,17 @@ async function bioUnlock() {
     drawLock('Empreinte non vérifiée, utilise le code', true);
   } catch (e) { drawLock('Empreinte annulée, utilise le code'); }
 }
-function unlock() { changing = false; $('#lock').classList.remove('on'); $('#lock').innerHTML = ''; document.body.classList.remove('lockd'); }
+// délai sans redemander le code, compté depuis la dernière saisie du code (réglable, 15 min par défaut ; 0 = à chaque fois)
+const UNLK = 'mes-cultures-unlock';
+const lockMin = () => S.set.lockMin === undefined || S.set.lockMin === '' ? 15 : num(S.set.lockMin);
+const unlockedAt = () => { try { return +localStorage.getItem(UNLK) || 0; } catch (e) { return 0; } };
+const stillOpen = () => { const m = lockMin(), t = unlockedAt(); return m > 0 && t && Date.now() - t >= 0 && Date.now() - t < m * 60000; };
+// à l'ouverture et au retour dans l'appli : code seulement si le délai est passé
+function lockIfNeeded() {
+  if (lockData && stillOpen()) { $('#lock').classList.remove('on'); $('#lock').innerHTML = ''; document.body.classList.remove('lockd'); return; }
+  lockScreen();
+}
+function unlock() { if (stage === 'enter' || stage === 'new2' || stage === 'recov') { try { localStorage.setItem(UNLK, String(Date.now())); } catch (e) {} } changing = false; $('#lock').classList.remove('on'); $('#lock').innerHTML = ''; document.body.classList.remove('lockd'); }
 $('#lock').addEventListener('click', e => {
   e.stopPropagation();
   const b = e.target.closest('button'); if (!b) return;
@@ -1666,12 +1678,12 @@ $('#lock').addEventListener('submit', async e => {
   }
 });
 document.addEventListener('keydown', e => { if (!$('#lock').classList.contains('on') || e.target.matches('input,textarea')) return; if (/^[0-9]$/.test(e.key)) keyIn(e.key); else if (e.key === 'Backspace') keyIn('⌫'); });
-// on reverrouille quand on revient dans l'appli après 30 s (sauf retour de l'appareil photo ou de la galerie)
+// au retour dans l'appli : code redemandé si le délai réglé est passé, ou toujours en mode « à chaque fois » (sauf retour de l'appareil photo ou de la galerie)
 document.addEventListener('click', e => { if (e.target.closest('label') && e.target.closest('label').querySelector('input[type=file]')) picking = true; }, true);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
   if (picking) { picking = false; return; }
-  if (lockData && hiddenAt && Date.now() - hiddenAt > 30000 && !$('#lock').classList.contains('on')) lockScreen();
+  if (lockData && hiddenAt && !$('#lock').classList.contains('on') && !stillOpen()) lockScreen();
 });
 
 // ---------- Gestes ----------
@@ -1783,6 +1795,7 @@ document.addEventListener('change', e => {
   const id = e.target.id;
   if (e.target.dataset.qphoto && e.target.files.length) { const cid = val('qpC'), day = val('qpD') || today(), files = [...e.target.files]; closeSheet(); addPhotos(cid, files, day > today() ? today() : day); e.target.value = ''; return; }
   if (id === 'sWater') { S.set.water = num(e.target.value); save(); toast('Enregistré'); }
+  if (id === 'sLock') { S.set.lockMin = num(e.target.value); save(); toast('Enregistré'); }
   if (id === 'sFs') { S.set.fs = num(e.target.value) || 1; save(); render(); }
   if (['sArea', 'sGoal', 'sRefD', 'sRefB'].includes(id)) { const k = { sArea: 'area', sGoal: 'goalG', sRefD: 'refDays', sRefB: 'refBase' }[id]; S.set[k] = id === 'sRefB' ? e.target.value : (num(e.target.value) || ''); save(); render(); toast('Enregistré'); }
   if (e.target.dataset.photo && e.target.files.length) { addPhotos(e.target.dataset.photo, [...e.target.files]); e.target.value = ''; }
@@ -1821,7 +1834,7 @@ if (IMPORT_LINK) (async () => {
   } catch (e) { alert('Le lien de restauration est abîmé : ' + e.message); }
 })();
 render();
-lockScreen();
+lockIfNeeded();
 loadPhotos();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
