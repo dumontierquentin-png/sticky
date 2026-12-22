@@ -1,5 +1,5 @@
 // Garde l'appli en mémoire sur le téléphone pour qu'elle marche sans internet.
-const V = 'cultures-v24';
+const V = 'sticky-0.91'; // changer ce nom à chaque mise à jour : le téléphone recharge alors les fichiers
 const FILES = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
