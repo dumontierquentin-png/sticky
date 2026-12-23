@@ -38,7 +38,7 @@ self.addEventListener('fetch', e => {
 });
 
 // ---------- Notification des tâches ----------
-// La liste est préparée par l'appli dans la base « mes-cultures-notif ». Le signal reçu est vide : rien ne vient d'internet.
+// La liste est préparée par l'appli dans la base « mes-cultures-notif ». C'est Chrome qui réveille ce fichier : rien ne vient d'internet, rien n'y part.
 const kv = (mode, fn) => new Promise((res, rej) => {
   const r = indexedDB.open('mes-cultures-notif', 1);
   r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onerror = () => rej(r.error);
@@ -47,23 +47,19 @@ const kv = (mode, fn) => new Promise((res, rej) => {
 const kget = k => kv('readonly', s => s.get(k)).catch(() => undefined), kset = (k, v) => kv('readwrite', s => s.put(v, k)).catch(() => {});
 const two = n => String(n).padStart(2, '0'), dayOf = d => d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
 async function remind(src) {
-  const now = new Date(), t = dayOf(now), cfg = await kget('cfg') || {}, days = await kget('jours') || {}, seen = await kget('vu');
-  if (src === 'push') await kset('signal', +now);
-  const past = (cfg.hours || []).filter(h => h <= two(now.getHours()) + ':' + two(now.getMinutes())).pop(); // dernier rappel dû aujourd'hui
-  const slot = t + ' ' + (past || '');
-  if (src === 'chrome' && (!cfg.on || !past || (seen && seen.slot === slot))) return; // trop tôt, coupé, ou déjà fait
-  const min = new Date(now); min.setDate(min.getDate() - 7); const from = dayOf(min);
-  const todo = [], late = [], info = [];
-  for (const d of Object.keys(days).sort()) if (d >= from && d <= t) for (const x of days[d]) { if (x.info) { if (d === t) info.push(x.txt); } else if (!x.ok) (d === t ? todo : late).push(x.txt); }
-  const n = todo.length + late.length;
-  if (src === 'chrome' && !n && !info.length) return;
-  const lines = [...todo, ...info, ...late.map(x => 'En retard : ' + x)];
-  const title = n ? `${n} chose${n > 1 ? 's' : ''} à faire` : info.length ? 'À savoir aujourd\'hui' : 'Rien à faire aujourd\'hui';
-  const body = cfg.discret ? (late.length ? `dont ${late.length} en retard` : '') : lines.slice(0, 6).join('\n') + (lines.length > 6 ? `\net ${lines.length - 6} de plus` : '');
-  await self.registration.showNotification(title, { body, tag: 'taches', renotify: !!n && !(src !== 'essai' && seen && seen.slot === slot), silent: !n && src !== 'essai', icon: 'icon-192.png', badge: 'icon-192.png', data: 1 });
-  await kset('vu', { at: +now, src, slot: src === 'essai' ? '' : slot });
+  const now = new Date(), t = dayOf(now), h = now.getHours(), cfg = await kget('cfg') || {}, days = await kget('jours') || {}, seen = await kget('vu') || {};
+  const j = days[t], deja = seen.jour === t;
+  // réveil par Chrome : une seule fois par jour, s'il y a quelque chose, jamais après 22 h
+  if (src === 'chrome' && (!cfg.on || !j || deja || h >= 22)) return;
+  let late = 0; for (let k = 1; k <= 7; k++) { const d = new Date(now); d.setDate(d.getDate() - k); late += (days[dayOf(d)] || {}).tasks || 0; }
+  const lines = j ? j.lignes.slice(0, 8) : [];
+  if (j && j.lignes.length > 8) lines.push(`et ${j.lignes.length - 8} de plus`);
+  if (j && late) lines.push(`+ ${late} en retard`);
+  await self.registration.showNotification(!j ? 'Rien à faire aujourd\'hui' : cfg.discret ? `${j.n} chose${j.n > 1 ? 's' : ''} à faire` : j.titre, {
+    body: cfg.discret ? '' : lines.join('\n'), tag: 'taches', icon: 'icon-192.png', badge: 'icon-192.png',
+    renotify: src === 'essai' || h >= 7, silent: src !== 'essai' && h < 7 }); // la nuit : affichée sans bruit, à lire le matin
+  await kset('vu', { at: +now, src, jour: src === 'essai' || !j ? seen.jour : t });
 }
-self.addEventListener('push', e => e.waitUntil(remind('push')));
 self.addEventListener('periodicsync', e => { if (e.tag === 'taches') e.waitUntil(remind('chrome')); });
 self.addEventListener('notificationclick', e => {
   e.notification.close();

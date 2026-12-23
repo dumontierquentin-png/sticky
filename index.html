@@ -2,6 +2,8 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<!-- verrou du navigateur : seul app.js s'exécute, et la page ne peut parler à aucun autre site -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sticky</title>
 <meta name="claude:search" content="Application mobile tout en noir pour suivre des cultures de plantes. On y crée une culture avec ses dates de début, de floraison et de fin, et l'agenda place automatiquement les arrosages et les engrais. Elle gère aussi un stock de graines et un stock d'engrais avec des boutons plus et moins. Ressemble à un agenda de jardinage ou un carnet de culture.">
@@ -256,8 +258,6 @@ input[type=range]{padding:0;border:0;background:none;accent-color:var(--green)}
 [data-uikeys=carre] .pad button:not(.small){border-radius:14px}[data-uikeys=nu] .pad button:not(.small){background:none}
 .pad button{display:grid;place-items:center}
 #schema{width:min(100%,300px);touch-action:none;display:block;margin:0 auto 12px;cursor:pointer}#schema circle{fill:#777}#schema circle.on{fill:var(--green)}#schema polyline{fill:none;stroke:var(--green);stroke-width:8;stroke-linecap:round;stroke-linejoin:round;opacity:.7}
-.steps{margin:0 0 14px;padding-left:22px;display:grid;gap:14px}
-.steps li::marker{font-weight:700}
 </style>
 </head>
 <body>
