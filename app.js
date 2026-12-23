@@ -4,7 +4,7 @@ const IMPORT_LINK = (location.hash || '').startsWith('#import=') ? location.hash
 if (IMPORT_LINK) history.replaceState(null, '', location.pathname + location.search);
 // ---------- Données (stockées sur le téléphone) ----------
 const KEY = 'mes-cultures-v1';
-const APP_V = '0.92'; // numérotation de Quentin : 0.9 = 1re version en ligne, puis 0.91, 0.92… jusqu'à 1.0
+const APP_V = '0.93'; // numérotation de Quentin : 0.9 = 1re version en ligne, puis 0.91, 0.92… jusqu'à 1.0
 const blank = () => ({ cultures: [], seeds: [], ferts: [], notes: [], memos: [], done: {}, set: { dur: 90, flo: 60, floLen: 60, water: 3 } });
 let S = load();
 function load() {
