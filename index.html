@@ -2,8 +2,12 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<!-- verrou du navigateur : seul app.js s'exécute, et la page ne peut parler à aucun autre site -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sticky</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
 <meta name="claude:search" content="Application mobile tout en noir pour suivre des cultures de plantes. On y crée une culture avec ses dates de début, de floraison et de fin, et l'agenda place automatiquement les arrosages et les engrais. Elle gère aussi un stock de graines et un stock d'engrais avec des boutons plus et moins. Ressemble à un agenda de jardinage ou un carnet de culture.">
 <meta name="theme-color" content="#000000">
 <meta name="color-scheme" content="dark">
