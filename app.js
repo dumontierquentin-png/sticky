@@ -1771,7 +1771,8 @@ const NT = (() => {
   const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('kv', mode), q = fn(t.objectStore('kv')); t.oncomplete = () => res(q.result); t.onerror = t.onabort = () => rej(t.error); }));
   return { get: k => tx('readonly', s => s.get(k)), set: (k, v) => tx('readwrite', s => s.put(v, k)) };
 })();
-const ncfg = () => ({ on: 0, discret: 0, ...(S.set.notif || {}) });
+// actives de base ; Android demande quand même l'autorisation, une fois
+const ncfg = () => ({ on: 1, discret: 0, ...(S.set.notif || {}) });
 const canNotif = () => typeof Notification !== 'undefined' && Notification.permission === 'granted' && 'serviceWorker' in navigator;
 const swReady = () => new Promise((res, rej) => { if (!('serviceWorker' in navigator)) return rej(new Error('indisponible ici')); setTimeout(() => rej(new Error('indisponible ici')), 6000); navigator.serviceWorker.ready.then(res, rej); });
 // par jour : { n, titre, lignes } de ce qui reste à faire, prêt à afficher. « Arrosage + 2 engrais », puis un engrais et sa dose par ligne.
@@ -1801,7 +1802,7 @@ let dgT = 0;
 function planDigest() { if (dgT) return; dgT = setTimeout(sendDigest, 150); }
 async function sendDigest() {
   clearTimeout(dgT); dgT = 0;
-  if (!ncfg().on) return;
+  if (!ncfg().on) return NT.set('cfg', { on: 0 }).catch(() => {}); // coupées : redit à chaque ouverture, si l'appli s'était fermée trop vite
   const days = digest();
   try {
     await NT.set('jours', days); await NT.set('cfg', { on: 1, discret: ncfg().discret ? 1 : 0 });
@@ -1812,7 +1813,19 @@ async function sendDigest() {
 document.addEventListener('visibilitychange', () => { if (document.hidden && dgT) sendDigest(); });
 // Chrome réveille sw.js au moment qu'il choisit, au mieux toutes les 12 h ; redemandé à chaque ouverture, au cas où il l'aurait oublié
 async function wakeOn() { try { await (await swReady()).periodicSync.register('taches', { minInterval: 432e5 }); return true; } catch (e) { return false; } }
-if (ncfg().on && canNotif()) wakeOn();
+async function notifStart() { if (!await NT.get('reveils')) await NT.set('reveils', { debut: today(), jours: [] }); await sendDigest(); await wakeOn(); }
+if (ncfg().on && canNotif()) notifStart().catch(() => {});
+// pas encore autorisées : on le propose à l'ouverture, jusqu'à une réponse
+let asked1 = false;
+function askNotifs() {
+  if (asked1 || window.STICKY_TEST || !S.cultures.length || !ncfg().on || canNotif() || typeof Notification === 'undefined' || !('serviceWorker' in navigator)) return;
+  if (sheetOpen || seedPopup || document.body.classList.contains('lockd')) return;
+  asked1 = true;
+  openSheet(`<h2>Une notification par jour</h2><p>Sticky te dit ce qu'il y a à faire : arrosage, engrais et doses. Rien les jours vides, rien après 22 h.</p><p class="small mute" style="margin-top:8px">Android va te demander l'autorisation. Rien ne sort de ton téléphone.</p>
+    <div class="btns"><button class="btn main" id="naOk">Autoriser</button><button class="btn" id="naNo">Non merci</button></div>`, () => {
+    $('#naOk').onclick = () => closeAnd(notifOn); $('#naNo').onclick = () => { closeSheet(); notifOff(); };
+  });
+}
 async function notifOn() {
   try {
     if (typeof Notification === 'undefined') return toast('Notifications impossibles ici');
@@ -1840,8 +1853,8 @@ async function notifState() {
   if (seen) L.push(`Dernière notification : <b>${new Date(seen.at).toLocaleString('fr-CH', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</b>${seen.src === 'essai' ? ' (essai)' : ''}.`);
   if (!ok) L.push('<span style="color:var(--red)">Chrome refuse de réveiller Sticky. Ouvre-le depuis son icône sur l\'écran d\'accueil, puis coupe et réactive ici.</span>');
   // fiabilité mesurée : jours complets depuis l'activation, 14 au plus
-  if (rv) { const n = Math.min(14, diff(rv.debut, today()) - 1); let k = 0; for (let i = 1; i <= n; i++) if (rv.jours.includes(addD(today(), -i))) k++;
-    L.push(n > 0 ? `Fiabilité : Sticky réveillé <b>${k} jour${k > 1 ? 's' : ''} sur ${n}</b>.` : 'Fiabilité : premier résultat dans 2 jours.'); }
+  if (rv) { const n = Math.min(14, diff(rv.debut, today()) - 1); let k = 0; const miss = []; for (let i = n; i >= 1; i--) { const d = addD(today(), -i); if (rv.jours.includes(d)) k++; else miss.push(fmt(d, { day: 'numeric', month: 'short' })); }
+    L.push(n > 0 ? `Fiabilité : Sticky réveillé <b>${k} jour${k > 1 ? 's' : ''} sur ${n}</b>.${miss.length ? ' Ratés : ' + miss.join(', ') + '.' : ''}` : 'Fiabilité : premier résultat dans 2 jours.'); }
   if ($('#nState')) { $('#nState').innerHTML = L.map(x => `<p class="small" style="margin-top:8px">${x}</p>`).join(''); }
 }
 function vNotifs() {
@@ -2003,7 +2016,7 @@ function lockIfNeeded() {
   if (lockData && stillOpen()) { $('#lock').classList.remove('on'); $('#lock').innerHTML = ''; document.body.classList.remove('lockd'); return; }
   lockScreen();
 }
-function unlock() { if (stage === 'enter' || stage === 'new2' || stage === 'recov') { try { localStorage.setItem(UNLK, String(Date.now())); } catch (e) {} } changing = false; $('#lock').classList.remove('on'); $('#lock').innerHTML = ''; document.body.classList.remove('lockd'); }
+function unlock() { if (stage === 'enter' || stage === 'new2' || stage === 'recov') { try { localStorage.setItem(UNLK, String(Date.now())); } catch (e) {} } changing = false; setTimeout(askNotifs, 700); $('#lock').classList.remove('on'); $('#lock').innerHTML = ''; document.body.classList.remove('lockd'); }
 $('#lock').addEventListener('click', e => {
   e.stopPropagation();
   const b = e.target.closest('button'); if (!b) return;
@@ -2255,6 +2268,7 @@ loadPhotos();
 loadFonds();
 loadShared();
 planDigest();
+setTimeout(askNotifs, 900);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
   const seen = () => {
     const w = reg.waiting; if (!w || !navigator.serviceWorker.controller) return;
