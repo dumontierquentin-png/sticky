@@ -4,7 +4,7 @@ const IMPORT_LINK = (location.hash || '').startsWith('#import=') ? location.hash
 if (IMPORT_LINK) history.replaceState(null, '', location.pathname + location.search);
 // ---------- Données (stockées sur le téléphone) ----------
 const KEY = 'mes-cultures-v1';
-const APP_V = '0.93'; // numérotation de Quentin : 0.9 = 1re version en ligne, puis 0.91, 0.92… jusqu'à 1.0
+const APP_V = '0.931'; // numérotation de Quentin : 0.9 = 1re version en ligne, puis 0.91, 0.92… jusqu'à 1.0
 const blank = () => ({ cultures: [], seeds: [], ferts: [], notes: [], memos: [], done: {}, set: { dur: 90, flo: 60, floLen: 60, water: 3 } });
 let S = load();
 function load() {
@@ -34,10 +34,14 @@ function notify(title, body) {
 function checkSeeds() {
   const t = seedTotal(), lim = seedLimit();
   if (t > lim) S.set.seedArmed = 1;
-  if (t >= lim) S.set.seedAlerted = 0;
+  if (t >= lim) { S.set.seedAlerted = 0; delete S.set.seedHide; }
   else if (S.set.seedArmed && !S.set.seedAlerted) { S.set.seedAlerted = 1; seedPopup = true; notify('Stock de graines bas', `Il te reste ${t} graines, toutes variétés confondues (seuil : ${lim}).`); }
 }
-const seedBanner = () => seedLow() ? `<a class="alert" href="#graines"><b>Stock de graines bas</b><br>Il te reste ${seedTotal()} graine${seedTotal() > 1 ? 's' : ''}, toutes variétés confondues (seuil : ${seedLimit()}).</a>` : '';
+// croix des alertes rouges : l'alerte enlevée ne revient que s'il y a du nouveau (moins de graines, autre jour en retard)
+const xBtn = (k, label) => `<button class="xal" data-hide="${esc(k)}" aria-label="${label}">×</button>`;
+const seedHidden = () => S.set.seedHide != null && seedTotal() >= +S.set.seedHide;
+const lateHidden = d => (S.set.lateHide || []).includes(d);
+const seedBanner = () => seedLow() && !seedHidden() ? `<div class="alwrap">${xBtn('graines', 'Enlever l\'alerte')}<a class="alert" href="#graines"><b>Stock de graines bas</b><br>Il te reste ${seedTotal()} graine${seedTotal() > 1 ? 's' : ''}, toutes variétés confondues (seuil : ${seedLimit()}).</a></div>` : '';
 function save() { checkSeeds(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Sauvegarde impossible sur cet appareil'); } }
 try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
 
@@ -277,7 +281,7 @@ function vHome() {
   // une tâche = une case à cocher de « Aujourd'hui » : arrosage + ses engrais comptent pour 1, un bocal est fait quand toutes ses ouvertures sont faites
   const tasks = taskState(todayE).map(x => x.ok);
   const nTodo = tasks.length, nDone = tasks.filter(Boolean).length;
-  const late = lateDays(ev), nLate = late.reduce((a, [, es]) => a + taskState(es).filter(x => !x.ok).length, 0);
+  const late = lateDays(ev).filter(([d]) => !lateHidden(d)), nLate = late.reduce((a, [, es]) => a + taskState(es).filter(x => !x.ok).length, 0);
   const bk = backupDue();
   const left = nTodo - nDone + nLate; // ce qui reste à cocher, retards compris
   const title = left ? `${left} chose${left > 1 ? 's' : ''} à faire` : nTodo ? 'Tout est fait' : 'Rien à faire aujourd\'hui';
@@ -288,7 +292,7 @@ function vHome() {
     ${nTodo && nDone && left ? `<p class="mute small">${nDone} sur ${nTodo} déjà faite${nDone > 1 ? 's' : ''} aujourd'hui</p>` : ''}
   </header>
   ${updateBanner()}
-  ${late.length ? `<h2 style="color:var(--red)">En retard <span class="small" style="font-weight:400">· ${nLate} tâche${nLate > 1 ? 's' : ''}</span></h2><div class="list">${late.map(([d, es]) => `<div class="card late"><p class="small" style="font-weight:600;text-transform:capitalize;margin-bottom:2px;color:var(--red)">${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}</p>${dayRows(es)}</div>`).join('')}</div>` : ''}
+  ${late.length ? `<h2 style="color:var(--red)">En retard <span class="small" style="font-weight:400">· ${nLate} tâche${nLate > 1 ? 's' : ''}</span></h2><div class="list">${late.map(([d, es]) => `<div class="card late">${xBtn(d, 'Enlever ce retard')}<p class="small" style="font-weight:600;text-transform:capitalize;margin-bottom:2px;color:var(--red)">${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}</p>${dayRows(es)}</div>`).join('')}</div>` : ''}
   ${todayE.length ? `${late.length ? '<h2>Aujourd\'hui</h2>' : ''}<div class="card"${late.length ? '' : ' style="margin-top:14px"'}>${dayRows(todayE)}</div>` : late.length ? '' : S.cultures.length ? '' : '<div class="card" style="margin-top:14px"><p class="mute">Crée ta première culture pour remplir l\'agenda.</p><div class="btns" style="margin-top:10px"><button class="btn main" id="addCult">Nouvelle culture</button></div></div>'}
   ${S.cultures.length ? `<div class="quick"><button class="btn main" data-qphoto-open="">${ICO.cam} Photo</button><button class="btn" id="quickAdd">+ Ajouter</button></div>` : ''}
   ${seedBanner()}
@@ -1988,6 +1992,11 @@ document.addEventListener('click', e => {
   if (el.classList.contains('back')) { e.preventDefault(); if (history.length > 1 && route()) history.back(); else location.hash = ''; return; }
   if (d.done) return toggleDone(d.done);
   if (d.group) { const u = snap(), ks = d.group.split(','), all = ks.every(k => S.done[k]); ks.forEach(k => { if (all || !S.done[k]) toggleDone(k, true); }); save(); render(); vib(); return toast(all ? 'Décoché' : 'Arrosage fait', u); }
+  if (d.hide) {
+    const u = snap(d.hide === 'graines' ? 'Alerte remise' : 'Retard remis');
+    if (d.hide === 'graines') S.set.seedHide = seedTotal(); else S.set.lateHide = [...(S.set.lateHide || []).filter(x => x >= addD(today(), -7)), d.hide];
+    save(); render(); return toast(d.hide === 'graines' ? 'Alerte enlevée' : 'Retard enlevé, toujours visible dans l\'agenda', u);
+  }
   if (d.day) { selDay = d.day; return render(); }
   if (d.m) { month = new Date(month.getFullYear(), month.getMonth() + +d.m, 1); return render(); }
   if (d.agm) { agMode = d.agm; return render(); }
