@@ -4,7 +4,7 @@ const IMPORT_LINK = (location.hash || '').startsWith('#import=') ? location.hash
 if (IMPORT_LINK) history.replaceState(null, '', location.pathname + location.search);
 // ---------- Données (stockées sur le téléphone) ----------
 const KEY = 'mes-cultures-v1';
-const APP_V = '0.94'; // 0.9 = 1re version en ligne, puis 0.91, 0.92… jusqu'à 1.0
+const APP_V = '0.941'; // 0.9 = 1re version en ligne, puis 0.91, 0.92… jusqu'à 1.0
 const blank = () => ({ cultures: [], seeds: [], ferts: [], notes: [], memos: [], done: {}, set: { dur: 90, flo: 60, floLen: 60, water: 3 } });
 let S = load();
 function load() {
@@ -29,7 +29,7 @@ const seedLimit = () => +S.set.seedMin || 9;
 let seedPopup = false;
 const seedLow = () => !!S.set.seedArmed && seedTotal() < seedLimit();
 function notify(title, body) {
-  try { if (Notification.permission === 'granted') navigator.serviceWorker.ready.then(r => r.showNotification(title, { body, icon: 'icon-192.png', badge: 'icon-192.png' })).catch(() => {}); } catch (e) {}
+  try { if (ncfg().on && ntype('graines') && Notification.permission === 'granted') navigator.serviceWorker.ready.then(r => r.showNotification(title, { body, icon: 'icon-192.png', badge: 'icon-192.png' })).catch(() => {}); } catch (e) {}
 }
 function checkSeeds() {
   const t = seedTotal(), lim = seedLimit();
@@ -685,7 +685,7 @@ const vEngrais = () => `${top('Engrais')}<p class="mute small" style="margin-bot
 function vReglages() {
   return `${top('Réglages')}
   <div class="tiles"><a class="tile wide" href="#apparence" style="--glow:#ff8fcf"><div class="tic"><svg viewBox="0 0 48 48" fill="none" stroke="#f4f4f4" stroke-width="3"><path d="M24 6a18 18 0 1 0 0 36c4 0 4-3 3-5-2-4 1-7 5-7h4c4 0 6-3 6-7C42 13 34 6 24 6z"/><g stroke="none"><circle cx="15" cy="22" r="3" fill="#5fd38d"/><circle cx="22" cy="14" r="3" fill="#f2c94c"/><circle cx="32" cy="16" r="3" fill="#ff8fcf"/></g></svg></div><div><b>Apparence</b><span>Couleurs, onglets, fonds d'écran, écran de code</span></div><i class="go">›</i></a>
-  <a class="tile wide" href="#notifs" style="--glow:#3b9cff"><div class="tic"><svg viewBox="0 0 48 48" fill="none" stroke="#f4f4f4" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M10 35h28l-4-6v-9a10 10 0 0 0-20 0v9z"/><path d="M20 40a4 4 0 0 0 8 0" stroke="#3b9cff"/></svg></div><div><b>Notifications</b><span>${ncfg().on && canNotif() ? 'Activées, une par jour' : 'Tes tâches du jour sur le téléphone'}</span></div><i class="go">›</i></a></div>
+  <a class="tile wide" href="#notifs" style="--glow:#3b9cff"><div class="tic"><svg viewBox="0 0 48 48" fill="none" stroke="#f4f4f4" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M10 35h28l-4-6v-9a10 10 0 0 0-20 0v9z"/><path d="M20 40a4 4 0 0 0 8 0" stroke="#3b9cff"/></svg></div><div><b>Notifications</b><span>Arrosage, floraison, graines : choisis ce qui te prévient</span><span class="fiab">${fiabTxt()}</span></div><i class="go">›</i></a></div>
   <h2>Pour une nouvelle culture</h2>
   <div class="card">
     <label style="margin:0"><span>Arrosage proposé tous les (jours, 0 = aucun)</span><input type="number" inputmode="numeric" id="sWater" value="${esc(S.set.water)}"></label>
@@ -709,14 +709,6 @@ function vReglages() {
     <label style="margin:0"><span>Ramené à (jours de culture, début → récolte)</span><input type="number" inputmode="numeric" id="sRefD" value="${esc(REFD())}"></label>
     <p class="hint" style="margin:8px 0 0">Calcul : poids ÷ surface × ${REFD()} ÷ jours. Exemple : 600 g en 130 j donne ${nf(600 * REFD() / 130)} g/m².</p>
   </div>
-  <h2>Alerte stock de graines</h2>
-  <div class="card"><label style="margin:0"><span>M'avertir quand le total repasse sous</span><input type="number" inputmode="numeric" id="sSeedMin" value="${esc(seedLimit())}"></label>
-    <p class="hint" style="margin:8px 0 0">L'alerte s'active une fois que le total a dépassé ce seuil. Un bandeau rouge s'affiche dans l'appli, et une notification si tu les as autorisées.</p>
-    <div class="btns">${typeof Notification === 'undefined' ? '<span class="mute small">Notifications non disponibles ici.</span>' : Notification.permission === 'granted' ? '<span class="pill">Notifications autorisées</span>' : '<button class="btn" id="notifOk">Autoriser les notifications</button>'}</div></div>
-  <h2>Rappels sur le téléphone</h2>
-  <div class="card"><p class="small mute">Une appli web ne peut pas sonner à heure fixe quand elle est fermée. Pour un rappel chaque soir, envoie les tâches des 60 prochains jours dans l'agenda du téléphone : un rendez-vous par jour, à l'heure choisie, avec les arrosages et les doses d'engrais. Si tu changes le planning, renvoie-le.</p>
-    <label style="margin-top:12px"><span>Heure du rappel</span><input type="time" id="icsH" value="${esc(S.set.icsH || '18:00')}"></label>
-    <div class="btns" style="margin-top:0"><button class="btn" id="ics">Envoyer vers l'agenda du téléphone</button></div></div>
   ${deferredInstall ? `<div class="btns"><button class="btn main" id="install">Installer l'appli sur le téléphone</button></div>` : ''}`;
 }
 
@@ -1773,28 +1765,40 @@ const NT = (() => {
 })();
 // actives de base ; Android demande quand même l'autorisation, une fois
 const ncfg = () => ({ on: 1, discret: 0, ...(S.set.notif || {}) });
+// ce qui prévient : arrosage (avec ses engrais), passage en floraison et graines de base ; le reste au choix
+const NTYPES = { eau: ['Arrosage', 'Le jour où il faut arroser', 1], engrais: ['Engrais et doses', 'À mettre avec l\'arrosage', 1], flo: ['Passage en floraison', 'Le jour où une culture passe en floraison', 1], retard: ['Retards', 'Rappelle ce qui n\'a pas été coché', 1], graines: ['Stock de graines bas', 'Dès que tu passes sous ton seuil', 1], bocal: ['Bocaux à ouvrir', 'Pendant le curing', 0], action: ['Mes actions', 'Taille, rempotage et le reste', 0], fin: ['Fin de culture', 'Le jour de la récolte prévue', 0] };
+const ntype = k => +(((S.set.notif || {}).t || {})[k] ?? NTYPES[k][2]);
 const canNotif = () => typeof Notification !== 'undefined' && Notification.permission === 'granted' && 'serviceWorker' in navigator;
 const swReady = () => new Promise((res, rej) => { if (!('serviceWorker' in navigator)) return rej(new Error('indisponible ici')); setTimeout(() => rej(new Error('indisponible ici')), 6000); navigator.serviceWorker.ready.then(res, rej); });
 // par jour : { n, titre, lignes } de ce qui reste à faire, prêt à afficher. « Arrosage + 2 engrais », puis un engrais et sa dose par ligne.
 function digest() {
   const t = today(), ev = byDay(allEvents()), days = {};
-  for (let i = -7; i <= 60; i++) {
+  for (let i = ntype('retard') ? -7 : 0; i <= 60; i++) {
     const d = addD(t, i), es = ev[d]; if (!es || (i < 0 && lateHidden(d))) continue;
-    const left = taskState(es).filter(x => !x.ok).map(x => x.e), many = new Set(left.map(e => e.c.id)).size > 1;
-    const lines = [], dose = f => f.f.name + doseTxt(f).replace(' · ', ' '); let w = 0, nf0 = 0, jars = 0;
+    const left = taskState(es).filter(x => !x.ok).map(x => x.e), rows = [], dose = f => f.f.name + doseTxt(f).replace(' · ', ' ');
+    let w = 0, nf0 = 0, jars = 0, tasks = 0;
     for (const c of new Set(left.map(e => e.c))) {
       const mine = left.filter(e => e.c === c), wat = mine.some(e => e.t === 'water');
-      const fs = (wat ? es.filter(e => e.t === 'fert' && e.c === c) : mine.filter(e => e.t === 'fert')).filter(f => !S.done[keyOf(f)]);
+      const fs = !ntype('engrais') ? [] : (wat ? es.filter(e => e.t === 'fert' && e.c === c) : mine.filter(e => e.t === 'fert')).filter(f => !S.done[keyOf(f)]);
       // arrosage déjà coché seul : il ne reste que l'engrais
-      const w1 = wat && es.some(e => e.t === 'water' && e.c === c && !S.done[keyOf(e)]);
+      const w1 = ntype('eau') && wat && es.some(e => e.t === 'water' && e.c === c && !S.done[keyOf(e)]);
       if (w1) w++; nf0 += fs.length;
-      if (w1 || fs.length) { if (many) lines.push(`${c.name} : ${w1 ? 'arrosage' : 'engrais'}`); lines.push(...fs.map(f => (many ? '  ' : '') + dose(f))); if (!many) lines.push(c.name); }
-      for (const e of mine.filter(e => e.t === 'cure')) { jars++; const r = num(e.j.per) - num((e.j.opens || {})[d]); lines.push(`Bocal ${seedName(e.sid)} : à ouvrir ${r}×`); }
+      const jl = ntype('bocal') ? mine.filter(e => e.t === 'cure').map(e => `Bocal ${seedName(e.sid)} : à ouvrir ${num(e.j.per) - num((e.j.opens || {})[d])}×`) : [];
+      jars += jl.length;
+      if (w1 || fs.length) tasks++; tasks += jl.length;
+      if (w1 || fs.length || jl.length) rows.push({ c, w1, fs, jl });
     }
-    const act = es.filter(e => e.t === 'note' || e.t === 'flo' || e.t === 'end').map(e => e.t === 'note' ? [e.n.kind !== 'Autre' && e.n.kind, e.n.text].filter(Boolean).join(' : ') || 'Action' : `${LABEL[e.t]} : ${e.c.name}`);
-    const n = left.length + act.length; if (!n) continue;
-    const parts = [w && 'arrosage', nf0 && `${nf0} engrais`, jars && (jars > 1 ? `${jars} bocaux` : '1 bocal'), act.length && (act.length > 1 ? `${act.length} actions` : left.length ? '1 action' : act[0])].filter(Boolean).join(' + ');
-    days[d] = { n, tasks: left.length, titre: parts[0].toUpperCase() + parts.slice(1), lignes: left.length || act.length > 1 ? [...lines, ...act] : [] };
+    const many = rows.length > 1, lines = [];
+    for (const { c, w1, fs, jl } of rows) {
+      if (w1 || fs.length) { if (many) lines.push(`${c.name} : ${w1 ? 'arrosage' : 'engrais'}`); lines.push(...fs.map(f => (many ? '  ' : '') + dose(f))); if (!many) lines.push(c.name); }
+      lines.push(...jl);
+    }
+    const flo = ntype('flo') ? es.filter(e => e.t === 'flo').map(e => `Passage en floraison : ${e.c.name}`) : [];
+    const act = es.filter(e => (e.t === 'note' && ntype('action')) || (e.t === 'end' && ntype('fin'))).map(e => e.t === 'note' ? [e.n.kind !== 'Autre' && e.n.kind, e.n.text].filter(Boolean).join(' : ') || 'Action' : `${LABEL[e.t]} : ${e.c.name}`);
+    const n = tasks + flo.length + act.length; if (!n) continue;
+    const alone = n === 1 && !tasks; // un seul passage en floraison ou une seule action : tout tient dans le titre
+    const parts = alone ? (flo[0] || act[0]) : [w && 'arrosage', nf0 && `${nf0} engrais`, flo.length && 'passage en floraison', jars && (jars > 1 ? `${jars} bocaux` : '1 bocal'), act.length && (act.length > 1 ? `${act.length} actions` : '1 action')].filter(Boolean).join(' + ');
+    days[d] = { n, tasks, titre: parts[0].toUpperCase() + parts.slice(1), lignes: alone ? [] : [...flo, ...lines, ...act] };
   }
   return days;
 }
@@ -1813,7 +1817,20 @@ async function sendDigest() {
 document.addEventListener('visibilitychange', () => { if (document.hidden && dgT) sendDigest(); });
 // Chrome réveille sw.js au moment qu'il choisit, au mieux toutes les 12 h ; redemandé à chaque ouverture, au cas où il l'aurait oublié
 async function wakeOn() { try { await (await swReady()).periodicSync.register('taches', { minInterval: 432e5 }); return true; } catch (e) { return false; } }
-async function notifStart() { if (!await NT.get('reveils')) await NT.set('reveils', { debut: today(), jours: [] }); await sendDigest(); await wakeOn(); }
+// fiabilité mesurée : jours complets depuis l'activation, 14 au plus
+let RV = null;
+async function loadRv() { try { RV = await NT.get('reveils'); } catch (e) {} const el = $('.fiab'); if (el) el.innerHTML = fiabTxt(); }
+function fiabTxt() {
+  if (typeof Notification === 'undefined') return 'Pas disponible ici';
+  if (!ncfg().on) return 'Coupées';
+  if (!canNotif()) return '<b style="color:var(--red)">Pas encore autorisées : touche ici</b>';
+  if (!RV) return 'Fiabilité : mesure en cours';
+  const n = Math.min(14, diff(RV.debut, today()) - 1), j = d => fmt(d, { day: 'numeric', month: 'short' }); let k = 0; const miss = [];
+  if (n < 1) return `Fiabilité : mesure lancée le ${j(RV.debut)}, premier résultat le ${j(addD(RV.debut, 2))}`;
+  for (let i = n; i >= 1; i--) { const d = addD(today(), -i); if (RV.jours.includes(d)) k++; else miss.push(j(d)); }
+  return `Fiabilité : <b>${k} jour${k > 1 ? 's' : ''} sur ${n}</b>${miss.length ? ' · ratés : ' + miss.join(', ') : ''}`;
+}
+async function notifStart() { if (!await NT.get('reveils')) await NT.set('reveils', { debut: today(), jours: [] }); await sendDigest(); await wakeOn(); await loadRv(); }
 if (ncfg().on && canNotif()) notifStart().catch(() => {});
 // pas encore autorisées : on le propose à l'ouverture, jusqu'à une réponse
 let asked1 = false;
@@ -1831,7 +1848,7 @@ async function notifOn() {
     if (typeof Notification === 'undefined') return toast('Notifications impossibles ici');
     if (await Notification.requestPermission() !== 'granted') return say('Notifications bloquées', 'Android ou Chrome les refuse.\nAppui long sur l\'icône Sticky, Infos, Notifications, puis autorise-les.');
     S.set.notif = { ...ncfg(), on: 1 }; save(); await sendDigest(); render();
-    await NT.set('reveils', { debut: today(), jours: [] }); await wakeOn();
+    await NT.set('reveils', { debut: today(), jours: [] }); await wakeOn(); await loadRv(); render();
     toast('Notifications activées');
   } catch (e) { toast('Notifications : ' + e.message); }
 }
@@ -1845,30 +1862,34 @@ async function notifTry() {
 }
 async function notifState() {
   const box = $('#nState'); if (!box) return;
-  let seen, rv, ok = false; try { seen = await NT.get('vu'); rv = await NT.get('reveils'); } catch (e) {}
+  let seen, ok = false; await loadRv(); try { seen = await NT.get('vu'); } catch (e) {}
   try { ok = (await (await swReady()).periodicSync.getTags()).includes('taches'); } catch (e) {}
   if (!$('#nState')) return;
   const L = [];
   if (!seen) L.push('Aucune notification reçue pour l\'instant.');
   if (seen) L.push(`Dernière notification : <b>${new Date(seen.at).toLocaleString('fr-CH', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</b>${seen.src === 'essai' ? ' (essai)' : ''}.`);
   if (!ok) L.push('<span style="color:var(--red)">Chrome refuse de réveiller Sticky. Ouvre-le depuis son icône sur l\'écran d\'accueil, puis coupe et réactive ici.</span>');
-  // fiabilité mesurée : jours complets depuis l'activation, 14 au plus
-  if (rv) { const n = Math.min(14, diff(rv.debut, today()) - 1); let k = 0; const miss = []; for (let i = n; i >= 1; i--) { const d = addD(today(), -i); if (rv.jours.includes(d)) k++; else miss.push(fmt(d, { day: 'numeric', month: 'short' })); }
-    L.push(n > 0 ? `Fiabilité : Sticky réveillé <b>${k} jour${k > 1 ? 's' : ''} sur ${n}</b>.${miss.length ? ' Ratés : ' + miss.join(', ') + '.' : ''}` : 'Fiabilité : premier résultat dans 2 jours.'); }
   if ($('#nState')) { $('#nState').innerHTML = L.map(x => `<p class="small" style="margin-top:8px">${x}</p>`).join(''); }
 }
 function vNotifs() {
-  const n = ncfg(), on = n.on && canNotif();
+  const n = ncfg(), ok = canNotif(), on = n.on && ok, no = typeof Notification !== 'undefined' && Notification.permission === 'denied';
+  const row = k => `<button class="nrow" role="switch" aria-checked="${!!ntype(k)}" data-nt="${k}"><span class="grow"><b>${NTYPES[k][0]}</b><span class="small mute">${NTYPES[k][1]}</span></span><i class="nsw${ntype(k) ? ' on' : ''}"></i></button>`;
   setTimeout(notifState);
-  return `${top('Notifications')}<p class="mute" style="margin-bottom:14px">Ce qu'il y a à faire aujourd'hui, en notification sur le téléphone.</p>
-  ${!on ? `<div class="card"><button class="btn main" id="nOn" style="width:100%">Activer les notifications</button><p class="hint" style="margin:10px 0 0">Android va te demander l'autorisation.</p></div>` : `
-  <div class="card"><p>Une par jour, seulement s'il y a quelque chose à faire. Jamais après 22 h, et sans bruit la nuit.</p><div id="nState"></div>
-    <p class="olab">Ce qui s'affiche</p><div class="aseg"><button data-ndis="0" class="${n.discret ? '' : 'on'}">Tout, avec les doses</button><button data-ndis="1" class="${n.discret ? 'on' : ''}">Juste le nombre</button></div>
-    <p class="hint" style="margin:8px 0 0">« Tout » se lit aussi sur l'écran verrouillé, sans ton code Sticky.</p>
-    <div class="btns"><button class="btn" id="nTry" style="flex:1">Essayer maintenant</button><button class="btn danger" id="nOff">Couper</button></div></div>
-  <h2>Sécurité</h2>
-  <div class="card"><p class="small">Tout se passe dans ton téléphone. Aucune clé, aucun compte, aucun serveur : rien n'est envoyé, il n'y a donc rien à voler ailleurs.</p></div>`}
-  <h2>Autre solution : l'agenda du téléphone</h2><div class="card"><p class="small mute">Des rendez-vous avec alarme pour les 60 prochains jours. À renvoyer si le planning change.</p><a class="btn" href="#reglages" style="width:100%;margin-top:12px">Voir dans les Réglages</a></div>`;
+  return `${top('Notifications')}
+  <div class="card">${on ? `<p class="fiab">${fiabTxt()}</p><div id="nState"></div><div class="btns"><button class="btn" id="nTry" style="flex:1">Essayer maintenant</button><button class="btn danger" id="nOff">Tout couper</button></div>`
+    : `<button class="btn main" id="nOn" style="width:100%">Activer les notifications</button><p class="hint" style="margin:10px 0 0">${no ? 'Android ou Chrome les bloque : appui long sur l\'icône Sticky, Infos, Notifications, puis autorise-les.' : 'Android peut te demander l\'autorisation.'}</p>`}</div>
+  <h2>Ce qui te prévient</h2>
+  <div class="card">${['eau', 'engrais', 'flo', 'retard', 'bocal', 'action', 'fin'].map(row).join('')}<p class="hint" style="margin:10px 0 0">Tout arrive dans une seule notification par jour. Rien les jours vides, rien après 22 h.</p></div>
+  <h2>Graines</h2>
+  <div class="card">${row('graines')}<label style="margin:12px 0 0"><span>M'avertir quand le total repasse sous</span><input type="number" inputmode="numeric" id="sSeedMin" value="${esc(seedLimit())}"></label>
+    <p class="hint" style="margin:8px 0 0">L'alerte s'active une fois que le total a dépassé ce seuil. Le bandeau rouge de l'accueil s'affiche dans tous les cas.</p></div>
+  <h2>Sur l'écran verrouillé</h2>
+  <div class="card"><div class="aseg"><button data-ndis="0" class="${n.discret ? '' : 'on'}">Tout le détail</button><button data-ndis="1" class="${n.discret ? 'on' : ''}">Juste le nombre</button></div>
+    <p class="hint" style="margin:8px 0 0">Le détail se lit sans ton code Sticky. Tout reste dans ton téléphone, rien n'est envoyé.</p></div>
+  <h2>Agenda du téléphone</h2>
+  <div class="card"><p class="small mute">Pour une vraie alarme à heure fixe : un rendez-vous par jour pour les 60 prochains jours, avec les arrosages et les doses. Si tu changes le planning, renvoie-le.</p>
+    <label style="margin-top:12px"><span>Heure du rappel</span><input type="time" id="icsH" value="${esc(S.set.icsH || '18:00')}"></label>
+    <div class="btns" style="margin-top:0"><button class="btn" id="ics">Envoyer vers l'agenda du téléphone</button></div></div>`;
 }
 
 // ---------- Code d'accès (verrouille l'écran ; ne chiffre pas les données) ----------
@@ -2128,6 +2149,7 @@ document.addEventListener('click', e => {
   if (d.ui) { const i = d.ui.indexOf(':'); setUi(d.ui.slice(0, i), d.ui.slice(i + 1)); applyUi(); return render(); }
   if (d.look) { const [, c, t] = LOOKS[d.look], u = snap('Couleurs d\'avant remises'); setUi('cols', Object.keys(c).length ? c : undefined); setUi('tabs', typeof t === 'string' ? Object.fromEntries(Object.keys(TABS).map(k => [k, t])) : undefined); applyUi(); render(); return toast('Ambiance changée', u); }
   if (d.fdel) { const id = d.fdel; if (id === 'app' && ui('wall') === 'photo') setUi('wall'); if (id === 'lock' && ui('lockWall') === 'photo') setUi('lockWall'); FD.del(id).catch(() => {}).then(loadFonds); return; }
+  if (d.nt) { S.set.notif = { ...ncfg(), t: { ...((S.set.notif || {}).t || {}), [d.nt]: ntype(d.nt) ? 0 : 1 } }; save(); vib(); return render(); }
   if (d.ndis) { S.set.notif = { ...ncfg(), discret: +d.ndis }; save(); return render(); }
   if (d.lk) {
     if (d.lk === lockKind()) return;
@@ -2181,7 +2203,6 @@ document.addEventListener('click', e => {
     case 'ics': return exportIcs();
     case 'chCode': return lockScreen(true);
     case 'chRecov': return lockScreen(true, 'recov');
-    case 'notifOk': try { Notification.requestPermission().then(() => render()); } catch (e) {} return;
     case 'install': deferredInstall && deferredInstall.prompt(); deferredInstall = null; return render();
   }
 });

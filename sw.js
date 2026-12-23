@@ -1,5 +1,5 @@
 // Garde l'appli en mémoire sur le téléphone : elle s'ouvre tout de suite, même sans internet.
-const V = 'sticky-0.94'; // à changer à chaque mise à jour, avec APP_V dans app.js : le téléphone recharge alors les fichiers
+const V = 'sticky-0.941'; // à changer à chaque mise à jour, avec APP_V dans app.js : le téléphone recharge alors les fichiers
 const SHARE = 'sticky-partage'; // photos reçues de la Galerie, en attente
 const FILES = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable.png', 'apple-touch-icon.png'];
 
