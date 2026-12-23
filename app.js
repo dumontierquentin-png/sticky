@@ -4,7 +4,7 @@ const IMPORT_LINK = (location.hash || '').startsWith('#import=') ? location.hash
 if (IMPORT_LINK) history.replaceState(null, '', location.pathname + location.search);
 // ---------- Données (stockées sur le téléphone) ----------
 const KEY = 'mes-cultures-v1';
-const APP_V = '0.931'; // numérotation de Quentin : 0.9 = 1re version en ligne, puis 0.91, 0.92… jusqu'à 1.0
+const APP_V = '0.94'; // 0.9 = 1re version en ligne, puis 0.91, 0.92… jusqu'à 1.0
 const blank = () => ({ cultures: [], seeds: [], ferts: [], notes: [], memos: [], done: {}, set: { dur: 90, flo: 60, floLen: 60, water: 3 } });
 let S = load();
 function load() {
@@ -42,7 +42,7 @@ const xBtn = (k, label) => `<button class="xal" data-hide="${esc(k)}" aria-label
 const seedHidden = () => S.set.seedHide != null && seedTotal() >= +S.set.seedHide;
 const lateHidden = d => (S.set.lateHide || []).includes(d);
 const seedBanner = () => seedLow() && !seedHidden() ? `<div class="alwrap">${xBtn('graines', 'Enlever l\'alerte')}<a class="alert" href="#graines"><b>Stock de graines bas</b><br>Il te reste ${seedTotal()} graine${seedTotal() > 1 ? 's' : ''}, toutes variétés confondues (seuil : ${seedLimit()}).</a></div>` : '';
-function save() { checkSeeds(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Sauvegarde impossible sur cet appareil'); } }
+function save() { checkSeeds(); planDigest(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Sauvegarde impossible sur cet appareil'); } }
 try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
 
 // ---------- Outils ----------
@@ -362,7 +362,7 @@ const WALLS = { feuilles: ['Feuilles', `url("data:image/svg+xml,${encodeURICompo
   aurore: ['Aurore', 'radial-gradient(90% 60% at 15% 10%,#1f8f6b,transparent),radial-gradient(90% 60% at 90% 45%,#5a3fb0,transparent),radial-gradient(90% 50% at 30% 100%,#155a8a,transparent),#071018'],
   coucher: ['Coucher', 'linear-gradient(180deg,#2b1055,#a83e6c 55%,#f08a4b)'],
   points: ['Points', 'radial-gradient(circle,#6a6a6a 1.6px,transparent 2px) 0 0/22px 22px,#1a1a1a'] };
-// images choisies par Quentin : base à part, pour ne pas les mélanger aux photos des cultures
+// images choisies : base à part, pour ne pas les mélanger aux photos des cultures
 const FD = (() => {
   let p; const open = () => p || (p = new Promise((res, rej) => { const r = indexedDB.open('mes-cultures-fonds', 1); r.onupgradeneeded = () => r.result.createObjectStore('fonds', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
   const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('fonds', mode); let q; t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('écriture annulée')); try { q = fn(t.objectStore('fonds')); } catch (e) { t.abort(); rej(e); } }));
@@ -684,7 +684,8 @@ const vEngrais = () => `${top('Engrais')}<p class="mute small" style="margin-bot
 
 function vReglages() {
   return `${top('Réglages')}
-  <div class="tiles"><a class="tile wide" href="#apparence" style="--glow:#ff8fcf"><div class="tic"><svg viewBox="0 0 48 48" fill="none" stroke="#f4f4f4" stroke-width="3"><path d="M24 6a18 18 0 1 0 0 36c4 0 4-3 3-5-2-4 1-7 5-7h4c4 0 6-3 6-7C42 13 34 6 24 6z"/><g stroke="none"><circle cx="15" cy="22" r="3" fill="#5fd38d"/><circle cx="22" cy="14" r="3" fill="#f2c94c"/><circle cx="32" cy="16" r="3" fill="#ff8fcf"/></g></svg></div><div><b>Apparence</b><span>Couleurs, onglets, fonds d'écran, écran de code</span></div><i class="go">›</i></a></div>
+  <div class="tiles"><a class="tile wide" href="#apparence" style="--glow:#ff8fcf"><div class="tic"><svg viewBox="0 0 48 48" fill="none" stroke="#f4f4f4" stroke-width="3"><path d="M24 6a18 18 0 1 0 0 36c4 0 4-3 3-5-2-4 1-7 5-7h4c4 0 6-3 6-7C42 13 34 6 24 6z"/><g stroke="none"><circle cx="15" cy="22" r="3" fill="#5fd38d"/><circle cx="22" cy="14" r="3" fill="#f2c94c"/><circle cx="32" cy="16" r="3" fill="#ff8fcf"/></g></svg></div><div><b>Apparence</b><span>Couleurs, onglets, fonds d'écran, écran de code</span></div><i class="go">›</i></a>
+  <a class="tile wide" href="#notifs" style="--glow:#3b9cff"><div class="tic"><svg viewBox="0 0 48 48" fill="none" stroke="#f4f4f4" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M10 35h28l-4-6v-9a10 10 0 0 0-20 0v9z"/><path d="M20 40a4 4 0 0 0 8 0" stroke="#3b9cff"/></svg></div><div><b>Notifications</b><span>${ncfg().on && canNotif() ? 'Activées, une par jour' : 'Tes tâches du jour sur le téléphone'}</span></div><i class="go">›</i></a></div>
   <h2>Pour une nouvelle culture</h2>
   <div class="card">
     <label style="margin:0"><span>Arrosage proposé tous les (jours, 0 = aucun)</span><input type="number" inputmode="numeric" id="sWater" value="${esc(S.set.water)}"></label>
@@ -1339,6 +1340,7 @@ async function importAll({ rest, list, fl }) {
     if (list) await DB.replace(list);
   } catch (e) { if (oldF) await FD.replace(oldF).catch(() => {}); S = keepS; localStorage.setItem(KEY, keepTxt); throw e; }
   for (const k in URLS) { URL.revokeObjectURL(URLS[k]); delete URLS[k]; }
+  if (!canNotif()) delete S.set.notif; // autre téléphone : à réactiver ici
   save(); await loadPhotos(); await loadFonds();
 }
 
@@ -1434,7 +1436,7 @@ function vBocal(key) {
     <div><span>Par jour</span><b>${days.length ? nf(opensTot(j) / span) : '—'}</b></div>
   </div>
   ${per ? `<p class="small" style="margin-top:8px">Objectif ${per}× par jour : <b>${full}</b> jour${full > 1 ? 's' : ''} complet${full > 1 ? 's' : ''} sur ${span} <span class="mute">(${Math.round(full / span * 100)} %)</span></p>` : ''}
-  ${days.length ? `<h2>Ouvertures</h2><div class="card"><div class="opgrid">${(() => { const out = []; for (let d = j.start, k = 0; d <= (j.end && j.end < t ? j.end : t) && k < 120; d = addD(d, 1), k++) { const v = num((j.opens || {})[d]); out.push(`<i title="${d} : ${v}" style="background:${!v ? 'var(--card2)' : per && v >= per ? 'var(--green)' : 'rgba(95,211,141,.4)'}"></i>`); } return out.join(''); })()}</div>
+  ${days.length ? `<h2>Ouvertures</h2><div class="card"><div class="opgrid">${(() => { const out = []; for (let d = j.start, k = 0; d <= (j.end && j.end < t ? j.end : t) && k < 120; d = addD(d, 1), k++) { const v = num((j.opens || {})[d]); out.push(`<i title="${esc(d)} : ${v}" style="background:${!v ? 'var(--card2)' : per && v >= per ? 'var(--green)' : 'rgba(95,211,141,.4)'}"></i>`); } return out.join(''); })()}</div>
     <p class="mute small" style="margin-top:8px">Un carré par jour : vert plein = objectif atteint, vert clair = ouvert moins souvent, gris = pas ouvert.</p></div>` : ''}` : '<p class="mute" style="margin-top:14px">Cure pas encore commencée.</p>'}
   ${j.notes ? `<h2>Notes</h2><div class="card">${esc(j.notes)}</div>` : ''}
   ${sisters.length ? `<h2>Même culture</h2><div class="list">${sisters.map(x => { const jj = c.cure && c.cure[x.id]; return `<a class="jar" href="#bocal-${esc(c.id)}~${esc(x.id)}" style="text-decoration:none;color:inherit"><span class="jardot ${jarState(jj) === 'En cure' ? 'on' : jarState(jj) === 'Terminé' ? 'done' : ''}"></span><span class="grow"><b>${withType(seedName(x.id))}</b> <span class="mute small">×${esc(x.n)}</span></span><span class="small mute">${jarState(jj)}</span></a>`; }).join('')}</div>` : ''}`;
@@ -1484,7 +1486,7 @@ function jarForm(c, id) {
     });
 }
 
-const VIEWS = { plus: vPlus, apparence: vApparence, partage: vPartage, recherche: vSearch, '': vHome, agenda: vAgenda, cultures: vCultures, journal: vJournal, recolte: vRecolte, curing: vCuring, album: vAlbum, memos: vMemos, stats: vStats, graines: vGraines, engrais: vEngrais, reglages: vReglages };
+const VIEWS = { plus: vPlus, notifs: vNotifs, apparence: vApparence, partage: vPartage, recherche: vSearch, '': vHome, agenda: vAgenda, cultures: vCultures, journal: vJournal, recolte: vRecolte, curing: vCuring, album: vAlbum, memos: vMemos, stats: vStats, graines: vGraines, engrais: vEngrais, reglages: vReglages };
 // barre du bas : toujours là, sauf sur l'écran de code
 function drawNav(r) {
   let n = $('#bnav');
@@ -1567,7 +1569,7 @@ function cultForm(c, tpl) {
       };
       // dates : début + croissance = début floraison ; + floraison = fin. Ce qui est saisi dans la culture fait foi.
       const calc = () => {
-        // moyenne de TOUTES les graines de la culture (pondérée par le nombre de graines), demandé par Quentin
+        // moyenne de TOUTES les graines de la culture (pondérée par le nombre de graines)
         let sum = 0, cnt = 0, mn = Infinity, mx = 0; const missV = new Set();
         for (const r of rows) { const s = S.seeds.find(x => x.id === r.id), fd = s ? num(s.floDays) : 0, n = num(r.n) || 1; if (fd) { sum += fd * n; cnt += n; mn = Math.min(mn, fd); mx = Math.max(mx, fd); } else missV.add(r.id); }
         const miss = missV.size;
@@ -1761,6 +1763,114 @@ function exportIcs() {
   toast('Fichier créé : ouvre-le pour l\'ajouter');
 }
 
+// ---------- Notifications des tâches ----------
+// sw.js affiche la notification, même appli fermée. Il ne peut pas lire localStorage : l'appli lui laisse
+// la liste des tâches (7 jours passés, 60 à venir) dans une petite base à part. Rien ne quitte le téléphone.
+const NT = (() => {
+  let p; const open = () => p || (p = new Promise((res, rej) => { const r = indexedDB.open('mes-cultures-notif', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
+  const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('kv', mode), q = fn(t.objectStore('kv')); t.oncomplete = () => res(q.result); t.onerror = t.onabort = () => rej(t.error); }));
+  return { get: k => tx('readonly', s => s.get(k)), set: (k, v) => tx('readwrite', s => s.put(v, k)) };
+})();
+// actives de base ; Android demande quand même l'autorisation, une fois
+const ncfg = () => ({ on: 1, discret: 0, ...(S.set.notif || {}) });
+const canNotif = () => typeof Notification !== 'undefined' && Notification.permission === 'granted' && 'serviceWorker' in navigator;
+const swReady = () => new Promise((res, rej) => { if (!('serviceWorker' in navigator)) return rej(new Error('indisponible ici')); setTimeout(() => rej(new Error('indisponible ici')), 6000); navigator.serviceWorker.ready.then(res, rej); });
+// par jour : { n, titre, lignes } de ce qui reste à faire, prêt à afficher. « Arrosage + 2 engrais », puis un engrais et sa dose par ligne.
+function digest() {
+  const t = today(), ev = byDay(allEvents()), days = {};
+  for (let i = -7; i <= 60; i++) {
+    const d = addD(t, i), es = ev[d]; if (!es || (i < 0 && lateHidden(d))) continue;
+    const left = taskState(es).filter(x => !x.ok).map(x => x.e), many = new Set(left.map(e => e.c.id)).size > 1;
+    const lines = [], dose = f => f.f.name + doseTxt(f).replace(' · ', ' '); let w = 0, nf0 = 0, jars = 0;
+    for (const c of new Set(left.map(e => e.c))) {
+      const mine = left.filter(e => e.c === c), wat = mine.some(e => e.t === 'water');
+      const fs = (wat ? es.filter(e => e.t === 'fert' && e.c === c) : mine.filter(e => e.t === 'fert')).filter(f => !S.done[keyOf(f)]);
+      // arrosage déjà coché seul : il ne reste que l'engrais
+      const w1 = wat && es.some(e => e.t === 'water' && e.c === c && !S.done[keyOf(e)]);
+      if (w1) w++; nf0 += fs.length;
+      if (w1 || fs.length) { if (many) lines.push(`${c.name} : ${w1 ? 'arrosage' : 'engrais'}`); lines.push(...fs.map(f => (many ? '  ' : '') + dose(f))); if (!many) lines.push(c.name); }
+      for (const e of mine.filter(e => e.t === 'cure')) { jars++; const r = num(e.j.per) - num((e.j.opens || {})[d]); lines.push(`Bocal ${seedName(e.sid)} : à ouvrir ${r}×`); }
+    }
+    const act = es.filter(e => e.t === 'note' || e.t === 'flo' || e.t === 'end').map(e => e.t === 'note' ? [e.n.kind !== 'Autre' && e.n.kind, e.n.text].filter(Boolean).join(' : ') || 'Action' : `${LABEL[e.t]} : ${e.c.name}`);
+    const n = left.length + act.length; if (!n) continue;
+    const parts = [w && 'arrosage', nf0 && `${nf0} engrais`, jars && (jars > 1 ? `${jars} bocaux` : '1 bocal'), act.length && (act.length > 1 ? `${act.length} actions` : left.length ? '1 action' : act[0])].filter(Boolean).join(' + ');
+    days[d] = { n, tasks: left.length, titre: parts[0].toUpperCase() + parts.slice(1), lignes: left.length || act.length > 1 ? [...lines, ...act] : [] };
+  }
+  return days;
+}
+let dgT = 0;
+function planDigest() { if (dgT) return; dgT = setTimeout(sendDigest, 150); }
+async function sendDigest() {
+  clearTimeout(dgT); dgT = 0;
+  if (!ncfg().on) return NT.set('cfg', { on: 0 }).catch(() => {}); // coupées : redit à chaque ouverture, si l'appli s'était fermée trop vite
+  const days = digest();
+  try {
+    await NT.set('jours', days); await NT.set('cfg', { on: 1, discret: ncfg().discret ? 1 : 0 });
+    // tout est coché : la notification encore affichée disparaît
+    if (!days[today()]) (await (await swReady()).getNotifications({ tag: 'taches' })).forEach(n => n.close());
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && dgT) sendDigest(); });
+// Chrome réveille sw.js au moment qu'il choisit, au mieux toutes les 12 h ; redemandé à chaque ouverture, au cas où il l'aurait oublié
+async function wakeOn() { try { await (await swReady()).periodicSync.register('taches', { minInterval: 432e5 }); return true; } catch (e) { return false; } }
+async function notifStart() { if (!await NT.get('reveils')) await NT.set('reveils', { debut: today(), jours: [] }); await sendDigest(); await wakeOn(); }
+if (ncfg().on && canNotif()) notifStart().catch(() => {});
+// pas encore autorisées : on le propose à l'ouverture, jusqu'à une réponse
+let asked1 = false;
+function askNotifs() {
+  if (asked1 || window.STICKY_TEST || !S.cultures.length || !ncfg().on || canNotif() || typeof Notification === 'undefined' || !('serviceWorker' in navigator)) return;
+  if (sheetOpen || seedPopup || document.body.classList.contains('lockd')) return;
+  asked1 = true;
+  openSheet(`<h2>Une notification par jour</h2><p>Sticky te dit ce qu'il y a à faire : arrosage, engrais et doses. Rien les jours vides, rien après 22 h.</p><p class="small mute" style="margin-top:8px">Android va te demander l'autorisation. Rien ne sort de ton téléphone.</p>
+    <div class="btns"><button class="btn main" id="naOk">Autoriser</button><button class="btn" id="naNo">Non merci</button></div>`, () => {
+    $('#naOk').onclick = () => closeAnd(notifOn); $('#naNo').onclick = () => { closeSheet(); notifOff(); };
+  });
+}
+async function notifOn() {
+  try {
+    if (typeof Notification === 'undefined') return toast('Notifications impossibles ici');
+    if (await Notification.requestPermission() !== 'granted') return say('Notifications bloquées', 'Android ou Chrome les refuse.\nAppui long sur l\'icône Sticky, Infos, Notifications, puis autorise-les.');
+    S.set.notif = { ...ncfg(), on: 1 }; save(); await sendDigest(); render();
+    await NT.set('reveils', { debut: today(), jours: [] }); await wakeOn();
+    toast('Notifications activées');
+  } catch (e) { toast('Notifications : ' + e.message); }
+}
+async function notifOff() {
+  S.set.notif = { ...ncfg(), on: 0 }; save();
+  try { await NT.set('cfg', { on: 0 }); const reg = await swReady(); if (reg.periodicSync) await reg.periodicSync.unregister('taches'); } catch (e) {}
+  render(); toast('Notifications coupées');
+}
+async function notifTry() {
+  try { await sendDigest(); const reg = await swReady(); if (!reg.active) throw new Error('indisponible ici'); reg.active.postMessage('essai'); toast('Regarde en haut de ton écran'); } catch (e) { toast('Essai impossible : ' + e.message); }
+}
+async function notifState() {
+  const box = $('#nState'); if (!box) return;
+  let seen, rv, ok = false; try { seen = await NT.get('vu'); rv = await NT.get('reveils'); } catch (e) {}
+  try { ok = (await (await swReady()).periodicSync.getTags()).includes('taches'); } catch (e) {}
+  if (!$('#nState')) return;
+  const L = [];
+  if (!seen) L.push('Aucune notification reçue pour l\'instant.');
+  if (seen) L.push(`Dernière notification : <b>${new Date(seen.at).toLocaleString('fr-CH', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</b>${seen.src === 'essai' ? ' (essai)' : ''}.`);
+  if (!ok) L.push('<span style="color:var(--red)">Chrome refuse de réveiller Sticky. Ouvre-le depuis son icône sur l\'écran d\'accueil, puis coupe et réactive ici.</span>');
+  // fiabilité mesurée : jours complets depuis l'activation, 14 au plus
+  if (rv) { const n = Math.min(14, diff(rv.debut, today()) - 1); let k = 0; const miss = []; for (let i = n; i >= 1; i--) { const d = addD(today(), -i); if (rv.jours.includes(d)) k++; else miss.push(fmt(d, { day: 'numeric', month: 'short' })); }
+    L.push(n > 0 ? `Fiabilité : Sticky réveillé <b>${k} jour${k > 1 ? 's' : ''} sur ${n}</b>.${miss.length ? ' Ratés : ' + miss.join(', ') + '.' : ''}` : 'Fiabilité : premier résultat dans 2 jours.'); }
+  if ($('#nState')) { $('#nState').innerHTML = L.map(x => `<p class="small" style="margin-top:8px">${x}</p>`).join(''); }
+}
+function vNotifs() {
+  const n = ncfg(), on = n.on && canNotif();
+  setTimeout(notifState);
+  return `${top('Notifications')}<p class="mute" style="margin-bottom:14px">Ce qu'il y a à faire aujourd'hui, en notification sur le téléphone.</p>
+  ${!on ? `<div class="card"><button class="btn main" id="nOn" style="width:100%">Activer les notifications</button><p class="hint" style="margin:10px 0 0">Android va te demander l'autorisation.</p></div>` : `
+  <div class="card"><p>Une par jour, seulement s'il y a quelque chose à faire. Jamais après 22 h, et sans bruit la nuit.</p><div id="nState"></div>
+    <p class="olab">Ce qui s'affiche</p><div class="aseg"><button data-ndis="0" class="${n.discret ? '' : 'on'}">Tout, avec les doses</button><button data-ndis="1" class="${n.discret ? 'on' : ''}">Juste le nombre</button></div>
+    <p class="hint" style="margin:8px 0 0">« Tout » se lit aussi sur l'écran verrouillé, sans ton code Sticky.</p>
+    <div class="btns"><button class="btn" id="nTry" style="flex:1">Essayer maintenant</button><button class="btn danger" id="nOff">Couper</button></div></div>
+  <h2>Sécurité</h2>
+  <div class="card"><p class="small">Tout se passe dans ton téléphone. Aucune clé, aucun compte, aucun serveur : rien n'est envoyé, il n'y a donc rien à voler ailleurs.</p></div>`}
+  <h2>Autre solution : l'agenda du téléphone</h2><div class="card"><p class="small mute">Des rendez-vous avec alarme pour les 60 prochains jours. À renvoyer si le planning change.</p><a class="btn" href="#reglages" style="width:100%;margin-top:12px">Voir dans les Réglages</a></div>`;
+}
+
 // ---------- Code d'accès (verrouille l'écran ; ne chiffre pas les données) ----------
 const LOCKK = 'mes-cultures-code';
 const sha = async t => {
@@ -1906,7 +2016,7 @@ function lockIfNeeded() {
   if (lockData && stillOpen()) { $('#lock').classList.remove('on'); $('#lock').innerHTML = ''; document.body.classList.remove('lockd'); return; }
   lockScreen();
 }
-function unlock() { if (stage === 'enter' || stage === 'new2' || stage === 'recov') { try { localStorage.setItem(UNLK, String(Date.now())); } catch (e) {} } changing = false; $('#lock').classList.remove('on'); $('#lock').innerHTML = ''; document.body.classList.remove('lockd'); }
+function unlock() { if (stage === 'enter' || stage === 'new2' || stage === 'recov') { try { localStorage.setItem(UNLK, String(Date.now())); } catch (e) {} } changing = false; setTimeout(askNotifs, 700); $('#lock').classList.remove('on'); $('#lock').innerHTML = ''; document.body.classList.remove('lockd'); }
 $('#lock').addEventListener('click', e => {
   e.stopPropagation();
   const b = e.target.closest('button'); if (!b) return;
@@ -2018,6 +2128,7 @@ document.addEventListener('click', e => {
   if (d.ui) { const i = d.ui.indexOf(':'); setUi(d.ui.slice(0, i), d.ui.slice(i + 1)); applyUi(); return render(); }
   if (d.look) { const [, c, t] = LOOKS[d.look], u = snap('Couleurs d\'avant remises'); setUi('cols', Object.keys(c).length ? c : undefined); setUi('tabs', typeof t === 'string' ? Object.fromEntries(Object.keys(TABS).map(k => [k, t])) : undefined); applyUi(); render(); return toast('Ambiance changée', u); }
   if (d.fdel) { const id = d.fdel; if (id === 'app' && ui('wall') === 'photo') setUi('wall'); if (id === 'lock' && ui('lockWall') === 'photo') setUi('lockWall'); FD.del(id).catch(() => {}).then(loadFonds); return; }
+  if (d.ndis) { S.set.notif = { ...ncfg(), discret: +d.ndis }; save(); return render(); }
   if (d.lk) {
     if (d.lk === lockKind()) return;
     if (d.lk === 'schema') return lockScreen(true, 'code', 'schema');
@@ -2060,6 +2171,9 @@ document.addEventListener('click', e => {
       location.replace('#culture-' + cid); }); }
     case 'fakeUpd': updReady = 'test'; location.hash = ''; return;
     case 'updGo': return applyUpdate();
+    case 'nOn': return notifOn();
+    case 'nOff': return notifOff();
+    case 'nTry': return notifTry();
     case 'lockSee': return lockScreen(true, 'voir');
     case 'uiReset': { const u = snap('Ton look est remis'), pad = ui('pad'); delete S.set.ui; delete S.set.fs; setUi('pad', pad); applyUi(); render(); return toast('Look d\'origine remis', u); }
     case 'exp': return backupSheet();
@@ -2153,6 +2267,8 @@ lockIfNeeded();
 loadPhotos();
 loadFonds();
 loadShared();
+planDigest();
+setTimeout(askNotifs, 900);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
   const seen = () => {
     const w = reg.waiting; if (!w || !navigator.serviceWorker.controller) return;
