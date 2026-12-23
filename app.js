@@ -4,7 +4,7 @@ const IMPORT_LINK = (location.hash || '').startsWith('#import=') ? location.hash
 if (IMPORT_LINK) history.replaceState(null, '', location.pathname + location.search);
 // ---------- Données (stockées sur le téléphone) ----------
 const KEY = 'mes-cultures-v1';
-const APP_V = '0.94'; // numérotation de Quentin : 0.9 = 1re version en ligne, puis 0.91, 0.92… jusqu'à 1.0
+const APP_V = '0.93'; // numérotation de Quentin : 0.9 = 1re version en ligne, puis 0.91, 0.92… jusqu'à 1.0
 const blank = () => ({ cultures: [], seeds: [], ferts: [], notes: [], memos: [], done: {}, set: { dur: 90, flo: 60, floLen: 60, water: 3 } });
 let S = load();
 function load() {
@@ -38,7 +38,7 @@ function checkSeeds() {
   else if (S.set.seedArmed && !S.set.seedAlerted) { S.set.seedAlerted = 1; seedPopup = true; notify('Stock de graines bas', `Il te reste ${t} graines, toutes variétés confondues (seuil : ${lim}).`); }
 }
 const seedBanner = () => seedLow() ? `<a class="alert" href="#graines"><b>Stock de graines bas</b><br>Il te reste ${seedTotal()} graine${seedTotal() > 1 ? 's' : ''}, toutes variétés confondues (seuil : ${seedLimit()}).</a>` : '';
-function save() { checkSeeds(); planDigest(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Sauvegarde impossible sur cet appareil'); } }
+function save() { checkSeeds(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Sauvegarde impossible sur cet appareil'); } }
 try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
 
 // ---------- Outils ----------
@@ -680,8 +680,7 @@ const vEngrais = () => `${top('Engrais')}<p class="mute small" style="margin-bot
 
 function vReglages() {
   return `${top('Réglages')}
-  <div class="tiles"><a class="tile wide" href="#apparence" style="--glow:#ff8fcf"><div class="tic"><svg viewBox="0 0 48 48" fill="none" stroke="#f4f4f4" stroke-width="3"><path d="M24 6a18 18 0 1 0 0 36c4 0 4-3 3-5-2-4 1-7 5-7h4c4 0 6-3 6-7C42 13 34 6 24 6z"/><g stroke="none"><circle cx="15" cy="22" r="3" fill="#5fd38d"/><circle cx="22" cy="14" r="3" fill="#f2c94c"/><circle cx="32" cy="16" r="3" fill="#ff8fcf"/></g></svg></div><div><b>Apparence</b><span>Couleurs, onglets, fonds d'écran, écran de code</span></div><i class="go">›</i></a>
-  <a class="tile wide" href="#notifs" style="--glow:#3b9cff"><div class="tic"><svg viewBox="0 0 48 48" fill="none" stroke="#f4f4f4" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M10 35h28l-4-6v-9a10 10 0 0 0-20 0v9z"/><path d="M20 40a4 4 0 0 0 8 0" stroke="#3b9cff"/></svg></div><div><b>Notifications</b><span>${ncfg().on && canNotif() ? 'Activées, à ' + nHours().join(' et ') : 'Tes tâches du jour sur le téléphone'}</span></div><i class="go">›</i></a></div>
+  <div class="tiles"><a class="tile wide" href="#apparence" style="--glow:#ff8fcf"><div class="tic"><svg viewBox="0 0 48 48" fill="none" stroke="#f4f4f4" stroke-width="3"><path d="M24 6a18 18 0 1 0 0 36c4 0 4-3 3-5-2-4 1-7 5-7h4c4 0 6-3 6-7C42 13 34 6 24 6z"/><g stroke="none"><circle cx="15" cy="22" r="3" fill="#5fd38d"/><circle cx="22" cy="14" r="3" fill="#f2c94c"/><circle cx="32" cy="16" r="3" fill="#ff8fcf"/></g></svg></div><div><b>Apparence</b><span>Couleurs, onglets, fonds d'écran, écran de code</span></div><i class="go">›</i></a></div>
   <h2>Pour une nouvelle culture</h2>
   <div class="card">
     <label style="margin:0"><span>Arrosage proposé tous les (jours, 0 = aucun)</span><input type="number" inputmode="numeric" id="sWater" value="${esc(S.set.water)}"></label>
@@ -1336,7 +1335,6 @@ async function importAll({ rest, list, fl }) {
     if (list) await DB.replace(list);
   } catch (e) { if (oldF) await FD.replace(oldF).catch(() => {}); S = keepS; localStorage.setItem(KEY, keepTxt); throw e; }
   for (const k in URLS) { URL.revokeObjectURL(URLS[k]); delete URLS[k]; }
-  if (!canNotif()) delete S.set.notif; // autre téléphone : à réactiver ici
   save(); await loadPhotos(); await loadFonds();
 }
 
@@ -1482,7 +1480,7 @@ function jarForm(c, id) {
     });
 }
 
-const VIEWS = { plus: vPlus, notifs: vNotifs, apparence: vApparence, partage: vPartage, recherche: vSearch, '': vHome, agenda: vAgenda, cultures: vCultures, journal: vJournal, recolte: vRecolte, curing: vCuring, album: vAlbum, memos: vMemos, stats: vStats, graines: vGraines, engrais: vEngrais, reglages: vReglages };
+const VIEWS = { plus: vPlus, apparence: vApparence, partage: vPartage, recherche: vSearch, '': vHome, agenda: vAgenda, cultures: vCultures, journal: vJournal, recolte: vRecolte, curing: vCuring, album: vAlbum, memos: vMemos, stats: vStats, graines: vGraines, engrais: vEngrais, reglages: vReglages };
 // barre du bas : toujours là, sauf sur l'écran de code
 function drawNav(r) {
   let n = $('#bnav');
@@ -1759,121 +1757,6 @@ function exportIcs() {
   toast('Fichier créé : ouvre-le pour l\'ajouter');
 }
 
-// ---------- Notifications des tâches ----------
-// sw.js affiche la notification, même appli fermée. Il ne peut pas lire localStorage : l'appli lui laisse
-// la liste des tâches (7 jours passés, 60 à venir) dans une petite base à part. Rien ne quitte le téléphone.
-const NT = (() => {
-  let p; const open = () => p || (p = new Promise((res, rej) => { const r = indexedDB.open('mes-cultures-notif', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
-  const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('kv', mode), q = fn(t.objectStore('kv')); t.oncomplete = () => res(q.result); t.onerror = t.onabort = () => rej(t.error); }));
-  return { get: k => tx('readonly', s => s.get(k)), set: (k, v) => tx('readwrite', s => s.put(v, k)), del: k => tx('readwrite', s => s.delete(k)) };
-})();
-const ncfg = () => ({ on: 0, h1: '18:00', h2: '', discret: 0, ...(S.set.notif || {}) });
-const nHours = () => [ncfg().h1, ncfg().h2].filter(h => /^\d\d:\d\d$/.test(h || '')).sort();
-const canNotif = () => typeof Notification !== 'undefined' && Notification.permission === 'granted' && 'serviceWorker' in navigator;
-const swReady = () => new Promise((res, rej) => { if (!('serviceWorker' in navigator)) return rej(new Error('indisponible ici')); setTimeout(() => rej(new Error('indisponible ici')), 6000); navigator.serviceWorker.ready.then(res, rej); });
-function digest() {
-  const t = today(), ev = byDay(allEvents()), days = {};
-  for (let i = -7; i <= 60; i++) {
-    const d = addD(t, i), es = ev[d]; if (!es) continue;
-    const L = taskState(es).map(({ e, ok }) => {
-      const fs = e.t === 'water' ? es.filter(x => x.t === 'fert' && x.c === e.c) : [];
-      const what = e.t === 'cure' ? `Ouvrir le bocal ${seedName(e.sid)}` : e.t === 'fert' ? e.f.name + doseTxt(e) : 'Arroser' + (fs.length ? ' + ' + fs.map(f => f.f.name + doseTxt(f)).join(', ') : '');
-      return { txt: `${e.c.name} : ${what}`, ok: ok ? 1 : 0 };
-    });
-    // actions, début de floraison, fin prévue : à savoir ce jour-là, rien à cocher
-    for (const e of es) if (e.t === 'note') L.push({ txt: [e.n.kind !== 'Autre' && e.n.kind, e.n.text].filter(Boolean).join(' : ') || 'Action', info: 1 }); else if (e.t === 'flo' || e.t === 'end') L.push({ txt: `${e.c.name} : ${LABEL[e.t]}`, info: 1 });
-    if (L.length) days[d] = L;
-  }
-  return days;
-}
-let dgT = 0;
-function planDigest() { if (dgT) return; dgT = setTimeout(sendDigest, 150); }
-async function sendDigest() {
-  clearTimeout(dgT); dgT = 0;
-  if (!ncfg().on) return;
-  const days = digest();
-  try {
-    await NT.set('jours', days); await NT.set('cfg', { on: 1, hours: nHours(), discret: ncfg().discret ? 1 : 0 });
-    // tout est coché : la notification encore affichée disparaît
-    const t = today(); if (!Object.entries(days).some(([d, L]) => d <= t && L.some(x => !x.info && !x.ok))) (await (await swReady()).getNotifications({ tag: 'taches' })).forEach(n => n.close());
-  } catch (e) {}
-}
-document.addEventListener('visibilitychange', () => { if (document.hidden && dgT) sendDigest(); });
-const b64u = u => btoa(String.fromCharCode(...new Uint8Array(u))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const sameKey = (sub, pub) => !!(sub.options && sub.options.applicationServerKey && b64u(sub.options.applicationServerKey) === pub);
-async function notifOn() {
-  try {
-    if (typeof Notification === 'undefined') return toast('Notifications impossibles ici');
-    if (await Notification.requestPermission() !== 'granted') return say('Notifications bloquées', 'Android ou Chrome les refuse.\nAppui long sur l\'icône Sticky, Infos, Notifications, puis autorise-les.');
-    S.set.notif = { ...ncfg(), on: 1 }; save(); await sendDigest(); render();
-    const reg = await swReady();
-    try { if (reg.periodicSync) await reg.periodicSync.register('taches', { minInterval: 6 * 36e5 }); } catch (e) {} // réveil de secours, quand Chrome veut bien
-    toast('Notifications activées');
-  } catch (e) { toast('Notifications : ' + e.message); }
-}
-async function notifOff() {
-  S.set.notif = { ...ncfg(), on: 0 }; save();
-  try { await NT.set('cfg', { on: 0 }); await NT.del('cle'); const reg = await swReady(); const sub = await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); if (reg.periodicSync) await reg.periodicSync.unregister('taches'); } catch (e) {}
-  render(); toast('Notifications coupées');
-}
-async function notifTry() {
-  try { await sendDigest(); const reg = await swReady(); if (!reg.active) throw new Error('indisponible ici'); reg.active.postMessage('essai'); toast('Regarde en haut de ton écran'); } catch (e) { toast('Essai impossible : ' + e.message); }
-}
-// clé pour le signal à heure fixe : fabriquée sur le téléphone, à coller une fois dans GitHub
-async function notifKey() {
-  try {
-    const reg = await swReady(); let k = await NT.get('cle'), sub = await reg.pushManager.getSubscription();
-    if (!k) {
-      const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-      const j = await crypto.subtle.exportKey('jwk', kp.privateKey); k = { jwk: { kty: j.kty, crv: j.crv, x: j.x, y: j.y, d: j.d }, pub: b64u(await crypto.subtle.exportKey('raw', kp.publicKey)) };
-    }
-    if (sub && !sameKey(sub, k.pub)) { await sub.unsubscribe(); sub = null; }
-    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64(k.pub.replace(/-/g, '+').replace(/_/g, '/')) });
-    const hours = nHours(), tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    k = { ...k, endpoint: sub.endpoint, sent: hours.join() }; await NT.set('cle', k);
-    keySheet(JSON.stringify({ endpoint: sub.endpoint, jwk: k.jwk, pub: k.pub, hours, tz }));
-  } catch (e) { say('Clé impossible à créer', (e && e.message || String(e)) + '\n\nIl faut internet, et Sticky ouvert depuis son icône.'); }
-}
-const repoUrl = () => location.hostname.endsWith('.github.io') ? `https://github.com/${location.hostname.split('.')[0]}/${location.pathname.split('/')[1]}` : '';
-function keySheet(txt) {
-  const r = repoUrl();
-  openSheet(`<h2>Coller la clé dans GitHub</h2>
-    <ol class="steps"><li>Copie la clé.<button class="btn main" id="kCopy" style="width:100%;margin-top:8px">Copier la clé</button></li>
-    <li>Ouvre la page des secrets de ton dépôt.${r ? `<a class="btn" href="${esc(r)}/settings/secrets/actions/new" target="_blank" rel="noopener" style="width:100%;margin-top:8px">Ouvrir GitHub</a>` : ''}</li>
-    <li>Dans <b>Name</b>, écris <b>STICKY_PUSH</b>. Dans <b>Secret</b>, colle la clé. Puis <b>Add secret</b>.</li></ol>
-    <p class="hint">Si STICKY_PUSH existe déjà, modifie-le au lieu d'en ajouter un. Ne colle cette clé nulle part ailleurs : elle permet de faire sonner ton téléphone. Elle ne contient rien sur tes cultures.</p>
-    <textarea id="kTxt" readonly hidden></textarea><div class="btns">${closeBtn}</div>`, () => {
-    $('#cancel').onclick = () => closeSheet();
-    $('#kCopy').onclick = async () => { try { await navigator.clipboard.writeText(txt); toast('Clé copiée'); } catch (e) { const a = $('#kTxt'); a.hidden = false; a.value = txt; a.select(); toast('Copie le texte affiché'); } };
-  });
-}
-async function notifState() {
-  const box = $('#nState'); if (!box) return;
-  let seen, k; try { seen = await NT.get('vu'); k = await NT.get('cle'); } catch (e) {}
-  if (!$('#nState')) return;
-  const L = [];
-  if (seen) L.push(`Dernière notification : <b>${new Date(seen.at).toLocaleString('fr-CH', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</b>${seen.src === 'push' ? ', par le signal quotidien' : seen.src === 'essai' ? ' (essai)' : ', par Chrome'}.`);
-  if (k && k.sent !== nHours().join()) L.push('<span style="color:var(--red)">Tu as changé l\'heure : recopie la clé dans GitHub.</span>');
-  if (k) { try { const sub = await (await swReady()).pushManager.getSubscription(); if (!sub || sub.endpoint !== k.endpoint) L.push('<span style="color:var(--red)">Chrome a changé l\'adresse de ton téléphone : recopie la clé dans GitHub.</span>'); } catch (e) {} }
-  const sig = await NT.get('signal').catch(() => null);
-  if (k && sig && Date.now() - sig > 2 * 864e5) L.push('<span style="color:var(--red)">Aucun signal depuis plus de 2 jours : regarde l\'onglet Actions de ton dépôt GitHub.</span>');
-  if ($('#nState')) { $('#nState').innerHTML = L.map(x => `<p class="small" style="margin-top:8px">${x}</p>`).join(''); $('#nKey').textContent = k ? 'Revoir la clé' : 'Créer ma clé'; }
-}
-function vNotifs() {
-  const n = ncfg(), on = n.on && canNotif();
-  setTimeout(notifState);
-  return `${top('Notifications')}<p class="mute" style="margin-bottom:14px">Tes tâches du jour et celles en retard, en notification sur le téléphone.</p>
-  ${!on ? `<div class="card"><button class="btn main" id="nOn" style="width:100%">Activer les notifications</button><p class="hint" style="margin:10px 0 0">Android va te demander l'autorisation.</p></div>` : `
-  <div class="card"><div class="two"><label><span>Heure</span><input type="time" id="nH1" value="${esc(n.h1)}"></label><label><span>2e rappel (facultatif)</span><input type="time" id="nH2" value="${esc(n.h2)}"></label></div>
-    <p class="olab" style="margin-top:4px">Ce qui s'affiche</p><div class="aseg"><button data-ndis="0" class="${n.discret ? '' : 'on'}">Les tâches</button><button data-ndis="1" class="${n.discret ? 'on' : ''}">Juste le nombre</button></div>
-    <p class="hint" style="margin:8px 0 0">« Les tâches » se lit aussi sur l'écran verrouillé, sans ton code Sticky.</p>
-    <div class="btns"><button class="btn" id="nTry" style="flex:1">Essayer maintenant</button><button class="btn danger" id="nOff">Couper</button></div></div>
-  <h2>À l'heure, même appli fermée</h2>
-  <div class="card"><p class="small">Sans ça, Chrome décide seul quand réveiller Sticky : ça peut sauter un jour. Avec une clé, ton dépôt GitHub envoie un signal vide à l'heure choisie, et Sticky écrit la notification sur le téléphone. Tes cultures ne partent nulle part.</p>
-    <button class="btn main" id="nKey" style="width:100%;margin-top:12px">Créer ma clé</button><div id="nState"></div></div>`}
-  <h2>Autre solution : l'agenda du téléphone</h2><div class="card"><p class="small mute">Des rendez-vous avec alarme pour les 60 prochains jours. À renvoyer si le planning change.</p><a class="btn" href="#reglages" style="width:100%;margin-top:12px">Voir dans les Réglages</a></div>`;
-}
-
 // ---------- Code d'accès (verrouille l'écran ; ne chiffre pas les données) ----------
 const LOCKK = 'mes-cultures-code';
 const sha = async t => {
@@ -2126,7 +2009,6 @@ document.addEventListener('click', e => {
   if (d.ui) { const i = d.ui.indexOf(':'); setUi(d.ui.slice(0, i), d.ui.slice(i + 1)); applyUi(); return render(); }
   if (d.look) { const [, c, t] = LOOKS[d.look], u = snap('Couleurs d\'avant remises'); setUi('cols', Object.keys(c).length ? c : undefined); setUi('tabs', typeof t === 'string' ? Object.fromEntries(Object.keys(TABS).map(k => [k, t])) : undefined); applyUi(); render(); return toast('Ambiance changée', u); }
   if (d.fdel) { const id = d.fdel; if (id === 'app' && ui('wall') === 'photo') setUi('wall'); if (id === 'lock' && ui('lockWall') === 'photo') setUi('lockWall'); FD.del(id).catch(() => {}).then(loadFonds); return; }
-  if (d.ndis) { S.set.notif = { ...ncfg(), discret: +d.ndis }; save(); return render(); }
   if (d.lk) {
     if (d.lk === lockKind()) return;
     if (d.lk === 'schema') return lockScreen(true, 'code', 'schema');
@@ -2169,10 +2051,6 @@ document.addEventListener('click', e => {
       location.replace('#culture-' + cid); }); }
     case 'fakeUpd': updReady = 'test'; location.hash = ''; return;
     case 'updGo': return applyUpdate();
-    case 'nOn': return notifOn();
-    case 'nOff': return notifOff();
-    case 'nTry': return notifTry();
-    case 'nKey': return notifKey();
     case 'lockSee': return lockScreen(true, 'voir');
     case 'uiReset': { const u = snap('Ton look est remis'), pad = ui('pad'); delete S.set.ui; delete S.set.fs; setUi('pad', pad); applyUi(); render(); return toast('Look d\'origine remis', u); }
     case 'exp': return backupSheet();
@@ -2189,7 +2067,6 @@ document.addEventListener('change', e => {
   const id = e.target.id;
   if (e.target.dataset.qphoto && e.target.files.length) { const cid = val('qpC'), day = val('qpD') || today(), files = [...e.target.files]; closeSheet(); addPhotos(cid, files, day > today() ? today() : day); e.target.value = ''; return; }
   const D = e.target.dataset;
-  if (id === 'nH1' || id === 'nH2') { S.set.notif = { ...ncfg(), [id === 'nH1' ? 'h1' : 'h2']: e.target.value || (id === 'nH1' ? '18:00' : '') }; save(); return render(); }
   if (D.fond && e.target.files.length) { setFond(D.fond, e.target.files[0]); return; }
   if (D.uir) { setUi(D.uir, num(e.target.value)); return; }
   if (D.col) { setUi('cols', { ...(ui('cols') || {}), [D.col]: e.target.value }); applyUi(); return render(); }
@@ -2267,7 +2144,6 @@ lockIfNeeded();
 loadPhotos();
 loadFonds();
 loadShared();
-planDigest();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
   const seen = () => {
     const w = reg.waiting; if (!w || !navigator.serviceWorker.controller) return;
