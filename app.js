@@ -4,7 +4,7 @@ const IMPORT_LINK = (location.hash || '').startsWith('#import=') ? location.hash
 if (IMPORT_LINK) history.replaceState(null, '', location.pathname + location.search);
 // ---------- Données (stockées sur le téléphone) ----------
 const KEY = 'mes-cultures-v1';
-const APP_V = '0.91'; // numérotation de Quentin : 0.9 = 1re version en ligne, puis 0.91, 0.92… jusqu'à 1.0
+const APP_V = '0.92'; // numérotation de Quentin : 0.9 = 1re version en ligne, puis 0.91, 0.92… jusqu'à 1.0
 const blank = () => ({ cultures: [], seeds: [], ferts: [], notes: [], memos: [], done: {}, set: { dur: 90, flo: 60, floLen: 60, water: 3 } });
 let S = load();
 function load() {
@@ -63,7 +63,7 @@ function toast(t, undo) {
   tt = setTimeout(() => { e.classList.remove('on', 'act'); undoFn = null; }, undo ? 5000 : 1800);
 }
 // photo de l'état actuel, pour « Annuler »
-const snap = (msg = 'Annulé') => { const keep = JSON.stringify(S), ph = PH.slice(); return () => { const gone = ph.filter(p => !PH.includes(p)); S = JSON.parse(keep); PH = ph; gone.forEach(p => DB.put(p).catch(() => {})); save(); render(); toast(msg); }; };
+const snap = (msg = 'Annulé') => { const keep = JSON.stringify(S), ph = PH.slice(); return () => { const gone = ph.filter(p => !PH.includes(p)); S = JSON.parse(keep); applyUi(); PH = ph; gone.forEach(p => DB.put(p).catch(() => {})); save(); render(); toast(msg); }; };
 const vib = () => { try { navigator.vibrate && navigator.vibrate(12); } catch (e) {} };
 
 // "5,6" ou "1-2" ou "5 et 6" -> [5,6]
@@ -227,6 +227,14 @@ const ICO = {
 let month = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })();
 let selDay = today();
 let deferredInstall = null;
+// nouvelle version déjà téléchargée, activée seulement quand on touche « Activer » (ou au prochain vrai lancement)
+let updReady = null;
+const updateBanner = () => updReady ? `<div class="card row upd"><div class="grow"><b>Nouvelle version prête</b><p class="small">Tes données ne bougent pas</p></div><button class="btn main" id="updGo">Activer</button></div>` : '';
+function applyUpdate() {
+  if (updReady === 'test') { updReady = null; render(); return toast('Essai seulement, rien à activer ici'); }
+  navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+  updReady.postMessage('activer');
+}
 
 function top(t) { return `<div class="top"><a class="back" href="#" aria-label="Retour">‹</a><h1>${t}</h1></div>`; }
 
@@ -265,27 +273,27 @@ function vHome() {
   const t = today(), ev = byDay(allEvents());
   const sortE = a => a.slice().sort((x, y) => ORDER[x.t] - ORDER[y.t]);
   const todayE = sortE(ev[t] || []);
-  const next = [];
-  for (let i = 1; i <= 7; i++) { const d = addD(t, i); if (ev[d]) next.push([d, sortE(ev[d])]); }
-  const active = S.cultures.filter(c => (c.end || c.start) >= t).length;
-  const nSeeds = S.seeds.reduce((a, s) => a + num(s.qty), 0);
-  const hr = new Date().getHours(), hello = hr < 5 ? 'Bonne nuit' : hr < 12 ? 'Bonjour' : hr < 18 ? 'Bon après-midi' : 'Bonsoir';
   const run = S.cultures.filter(c => c.start <= t && (!realEnd(c) || realEnd(c) >= t)).sort((a, b) => a.start.localeCompare(b.start));
   // une tâche = une case à cocher de « Aujourd'hui » : arrosage + ses engrais comptent pour 1, un bocal est fait quand toutes ses ouvertures sont faites
   const tasks = taskState(todayE).map(x => x.ok);
   const nTodo = tasks.length, nDone = tasks.filter(Boolean).length;
   const late = lateDays(ev), nLate = late.reduce((a, [, es]) => a + taskState(es).filter(x => !x.ok).length, 0);
-  const jarTodo = taskState(todayE.filter(e => e.t === 'cure')).filter(x => !x.ok).length;
   const bk = backupDue();
-  const harv = S.cultures.filter(c => c.harvest && num(c.harvest.total) > 0);
-  const jars = S.cultures.reduce((a, c) => a + Object.values(c.cure || {}).filter(j => jarState(j) === 'En cure').length, 0);
-  const tile = (href, ico, title, sub, glow, big, badge) => `<a class="tile" href="#${href}" style="--glow:${glow}">${badge ? `<i class="badge">${badge}</i>` : ''}<div class="tic">${ICO[ico]}</div><div><b>${title}</b>${big !== undefined ? `<em>${big}</em>` : ''}<span>${sub}</span></div></a>`;
+  const left = nTodo - nDone + nLate; // ce qui reste à cocher, retards compris
+  const title = left ? `${left} chose${left > 1 ? 's' : ''} à faire` : nTodo ? 'Tout est fait' : 'Rien à faire aujourd\'hui';
   return `
-  <header class="hero">
+  <header class="hhead">
     <div class="brand"><div class="logo">${ICO.robot}</div><div class="grow"><p class="kick">STICKY</p><p class="mute small" style="text-transform:capitalize">${fmt(t, { weekday: 'long', day: 'numeric', month: 'long' })}</p></div><a class="iconbtn" href="#recherche" aria-label="Rechercher">${ICO.search}</a></div>
-    <h1>${hello}${S.cultures.length ? '' : ' !'}</h1>
-    <p class="mute">${run.length ? `${run.length} culture${run.length > 1 ? 's' : ''} en route${nTodo ? ` · ${nDone}/${nTodo} tâche${nTodo > 1 ? 's' : ''} faite${nDone > 1 ? 's' : ''} aujourd'hui` : ' · rien à faire aujourd\'hui'}` : 'Aucune culture en cours pour l\'instant.'}</p>
-    ${run.length ? `<div class="runs">${run.map(c => {
+    <h1>${title}</h1>
+    ${nTodo && nDone && left ? `<p class="mute small">${nDone} sur ${nTodo} déjà faite${nDone > 1 ? 's' : ''} aujourd'hui</p>` : ''}
+  </header>
+  ${updateBanner()}
+  ${late.length ? `<h2 style="color:var(--red)">En retard <span class="small" style="font-weight:400">· ${nLate} tâche${nLate > 1 ? 's' : ''}</span></h2><div class="list">${late.map(([d, es]) => `<div class="card late"><p class="small" style="font-weight:600;text-transform:capitalize;margin-bottom:2px;color:var(--red)">${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}</p>${dayRows(es)}</div>`).join('')}</div>` : ''}
+  ${todayE.length ? `${late.length ? '<h2>Aujourd\'hui</h2>' : ''}<div class="card"${late.length ? '' : ' style="margin-top:14px"'}>${dayRows(todayE)}</div>` : late.length ? '' : S.cultures.length ? '' : '<div class="card" style="margin-top:14px"><p class="mute">Crée ta première culture pour remplir l\'agenda.</p><div class="btns" style="margin-top:10px"><button class="btn main" id="addCult">Nouvelle culture</button></div></div>'}
+  ${S.cultures.length ? `<div class="quick"><button class="btn main" data-qphoto-open="">${ICO.cam} Photo</button><button class="btn" id="quickAdd">+ Ajouter</button></div>` : ''}
+  ${seedBanner()}
+  ${bk ? `<div class="card bkcard"><b>Copie de secours</b><p class="small mute" style="margin-top:2px">${bk.never ? 'Tu n\'as encore jamais fait de copie.' : `Dernière copie il y a ${bk.n} jours.`} Elle s'enregistre dans les téléchargements du téléphone, photos comprises.</p><div class="btns" style="margin-top:10px"><button class="btn main" id="exp">Faire une copie</button><button class="btn" id="bkLater">Plus tard</button></div></div>` : ''}
+  ${run.length ? `<h2>Mes cultures</h2><div class="runs" style="margin-top:0">${run.map(c => {
       const tot = c.end ? Math.max(1, diff(c.start, c.end)) : null, dn = diff(c.start, t) + 1;
       const inFlo = c.flo && t >= c.flo, ph = inFlo ? `Floraison · sem. ${Math.floor(diff(c.flo, t) / 7) + 1}` : `Croissance · jour ${dn}`;
       const left = c.end ? diff(t, c.end) : null;
@@ -293,29 +301,117 @@ function vHome() {
         <div class="prog"><i style="width:${tot ? Math.min(100, dn / tot * 100) : 0}%;background:${inFlo ? 'var(--violet)' : 'var(--green)'}"></i>${c.flo && tot ? `<s style="left:${Math.min(100, diff(c.start, c.flo) / tot * 100)}%"></s>` : ''}</div>
         <p class="mute small">Jour ${dn}${tot ? ' sur ' + tot : ''}${left !== null ? ` · ${left > 0 ? 'récolte dans ' + left + ' j' : left === 0 ? 'récolte prévue aujourd\'hui' : 'récolte en retard de ' + -left + ' j'}` : ''}</p></a>`;
     }).join('')}</div>` : ''}
-  </header>
-  <div class="quick"><button class="btn main" data-qphoto-open="">${ICO.cam} Photo</button><button class="btn" data-qact="1">+ Action</button></div>
-  ${seedBanner()}
-  ${bk ? `<div class="card bkcard"><b>Copie de secours</b><p class="small mute" style="margin-top:2px">${bk.never ? 'Tu n\'as encore jamais fait de copie.' : `Dernière copie il y a ${bk.n} jours.`} Elle s'enregistre dans les téléchargements du téléphone, photos comprises.</p><div class="btns" style="margin-top:10px"><button class="btn main" id="exp">Faire une copie</button><button class="btn" id="bkLater">Plus tard</button></div></div>` : ''}
-  ${late.length ? `<h2 style="color:var(--red)">En retard <span class="small" style="font-weight:400">· ${nLate} tâche${nLate > 1 ? 's' : ''}</span></h2><div class="list">${late.map(([d, es]) => `<div class="card late"><p class="small" style="font-weight:600;text-transform:capitalize;margin-bottom:2px;color:var(--red)">${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}</p>${dayRows(es)}</div>`).join('')}</div>` : ''}
-  <h2>Aujourd'hui</h2>
-  <div class="card">${todayE.length ? dayRows(todayE) : `<p class="mute">Rien de prévu aujourd'hui.${S.cultures.length ? '' : ' Crée ta première culture pour remplir l\'agenda.'}</p>`}</div>
-  <h2>Menu</h2>
-  <div class="tiles">
-    ${tile('agenda', 'agenda', 'Agenda', `à faire aujourd'hui · ${next.length ? next.length + ' jour' + (next.length > 1 ? 's' : '') + ' chargé' + (next.length > 1 ? 's' : '') + ' ensuite' : 'semaine calme'}`, '#3b9cff', nTodo - nDone, nTodo - nDone + nLate)}
-    ${tile('cultures', 'cultures', 'Cultures', `en cours · ${S.cultures.length} au total`, '#5fd38d', run.length)}
-    ${tile('journal', 'journal', 'Journal', `carnet${S.cultures.length > 1 ? 's' : ''} de culture, jour par jour`, '#3b9cff', S.cultures.length)}
-    ${tile('album', 'album', 'Album', `photo${PH.length > 1 ? 's' : ''}, triées par date`, '#ff8fcf', PH.length)}
-    ${tile('recolte', 'recolte', 'Récolte', `récolte${harv.length > 1 ? 's' : ''} notée${harv.length > 1 ? 's' : ''}`, '#ff6b6b', harv.length)}
-    ${tile('curing', 'curing', 'Curing', `bocal${jars > 1 ? 'x' : ''} en cure`, '#b78cff', jars, jarTodo)}
-    ${tile('graines', 'graines', 'Graines', `en stock · ${S.seeds.length} sachet${S.seeds.length > 1 ? 's' : ''}`, '#b78cff', nSeeds)}
-    ${tile('engrais', 'engrais', 'Engrais', `produit${S.ferts.length > 1 ? 's' : ''}`, '#f2c94c', S.ferts.length)}
-    <a class="tile wide" href="#memos" style="--glow:#f2c94c"><div class="tic">${ICO.memo}</div><div><b>Notes</b><span>${(S.memos || []).length ? `${S.memos.length} note${S.memos.length > 1 ? 's' : ''} · ${esc((S.memos.slice().sort((a, b) => b.at - a.at)[0].title) || 'Sans titre')}` : 'Ce qu\'il faut retenir pour la prochaine fois'}</span></div><i class="go">›</i></a>
-    <a class="tile wide" href="#stats" style="--glow:#5fd38d"><div class="tic">${ICO.stats}</div><div><b>Statistiques</b><span>${harv.length ? `${nf(avgOf(harv.map(c => num(c.harvest.total))))} ${esc(harv[0].harvest.unit || 'g')} en moyenne par culture` : 'Moyennes, rentabilité, meilleures variétés'}</span></div><i class="go">›</i></a>
-    <a class="tile wide" href="#reglages" style="--glow:#8d8d8d"><div class="tic">${ICO.reglages}</div><div><b>Réglages</b><span>Valeurs par défaut, copie de secours, rappels</span></div><i class="go">›</i></a>
-  </div>
-  ${deferredInstall ? `<div class="btns"><button class="btn main" id="install">Installer l'appli sur le téléphone</button></div>` : ''}
-  <button class="fab" id="quickAdd" aria-label="Ajout rapide">+</button>`;
+  ${ui('home') === 'oui' ? tabsHtml() : ''}
+  ${deferredInstall ? `<div class="btns"><button class="btn main" id="install">Installer l'appli sur le téléphone</button></div>` : ''}`;
+}
+
+// ---------- « Plus » : tous les onglets, rangés par moment ----------
+const TABS = { journal: ['Journal', '#3b9cff', 'journal'], album: ['Album', '#ff8fcf', 'album'], recolte: ['Récolte', '#ff6b6b', 'recolte'], curing: ['Curing', '#b78cff', 'curing'], stats: ['Statistiques', '#5fd38d', 'stats'], graines: ['Graines', '#b78cff', 'graines'], engrais: ['Engrais', '#f2c94c', 'engrais'], memos: ['Notes', '#f2c94c', 'memo'], reglages: ['Réglages', '#8d8d8d', 'reglages'] };
+function tile(id, sub, big, wide, badge) {
+  const [title, col, ico] = TABS[id], bg = fondUrl('tab-' + id);
+  return `<a class="tile${wide ? ' wide' : ''}${bg ? ' pic' : ''}" href="#${id}" style="--glow:${tabCol(id) || col}${bg ? `;background-image:linear-gradient(180deg,rgba(0,0,0,.35),rgba(0,0,0,.8)),url(${bg})` : ''}">${badge ? `<i class="badge">${badge}</i>` : ''}<div class="tic">${ICO[ico]}</div><div><b>${title}</b>${big !== undefined ? `<em>${big}</em>` : ''}<span>${sub}</span></div>${wide ? '<i class="go">›</i>' : ''}</a>`;
+}
+function tabsHtml() {
+  const harv = harvested(), s = n => n > 1 ? 's' : '', nC = S.cultures.length, nM = (S.memos || []).length;
+  const jars = S.cultures.flatMap(c => Object.values(c.cure || {})).filter(j => jarState(j) === 'En cure').length;
+  const jarTodo = taskState((byDay(allEvents())[today()] || []).filter(e => e.t === 'cure')).filter(x => !x.ok).length;
+  const memo = (S.memos || []).slice().sort((a, b) => b.at - a.at)[0];
+  const g3 = ui('view') === 'g3', w = !g3; // par 3 : les 9 onglets font une grille pleine, sans familles
+  const tJ = tile('journal', `carnet${s(nC)} de culture, jour par jour`, nC);
+  const tA = tile('album', `photo${s(PH.length)}, triées par date`, PH.length);
+  const tR = tile('recolte', `récolte${s(harv.length)} notée${s(harv.length)}`, harv.length);
+  const tC = tile('curing', `boca${jars > 1 ? 'ux' : 'l'} en cure`, jars, false, jarTodo);
+  const tS = tile('stats', harv.length ? `${nf(avgOf(harv.map(c => num(c.harvest.total))))} ${esc(harv[0].harvest.unit || 'g')} en moyenne par culture` : 'Moyennes, rentabilité, meilleures variétés', undefined, w);
+  const tG = tile('graines', `en stock · ${S.seeds.length} sachet${s(S.seeds.length)}`, nf(seedTotal()));
+  const tE = tile('engrais', `produit${s(S.ferts.length)}`, S.ferts.length);
+  const tM = tile('memos', nM ? `${nM} note${s(nM)} · ${esc(memo.title || 'Sans titre')}` : 'Ce qu\'il faut retenir pour la prochaine fois', undefined, w);
+  const tZ = tile('reglages', 'Apparence, copie de secours, code d\'accès', undefined, w);
+  if (g3) return `<div class="tiles">${[tJ, tA, tR, tC, tS, tG, tE, tM, tZ].join('')}</div>`;
+  const fam = (t, ...x) => `<h2 class="fam">${t}</h2><div class="tiles">${x.join('')}</div>`;
+  return fam('Suivre', tJ, tA) + fam('Après la récolte', tR, tC, tS) + fam('Mon matériel', tG, tE) + fam('Le reste', tM, tZ);
+}
+function vPlus() {
+  return `<div class="top"><h1>Plus</h1></div>${tabsHtml()}
+  ${window.STICKY_TEST ? `<div class="card" style="margin-top:28px"><b>Version de test</b><p class="small mute" style="margin-top:2px">Deux nouveautés ne peuvent pas marcher pour de vrai dans cet aperçu. Voici à quoi elles ressemblent.</p>
+    <div class="btns"><label class="btn" style="margin:0;flex:1 1 100%">Faire comme si la Galerie partageait des photos<input type="file" accept="image/*" multiple id="fakeShare" hidden></label><button class="btn" id="fakeUpd" style="flex:1 1 100%">Voir le bandeau « Nouvelle version prête »</button></div></div>` : ''}`;
+}
+
+// ---------- Apparence (tout est dans S.set.ui ; vide = look d'origine) ----------
+const UI0 = { size: 'l', view: 'g2', corner: 'rond', fill: 'degrade', bar: 'noms', home: 'non', wall: '', wallDark: 50, wallBlur: 0, lockWall: '', lockDark: 50, pad: 'chiffres', keys: 'rond', lockLogo: 'oui' };
+const ui = k => { const v = (S.set.ui || {})[k]; return v === undefined ? UI0[k] : v; };
+function setUi(k, v) { S.set.ui = { ...(S.set.ui || {}) }; if (v === undefined || v === UI0[k]) delete S.set.ui[k]; else S.set.ui[k] = v; save(); }
+const hex = v => /^#[0-9a-f]{6}$/i.test(v || '') ? v : ''; // une copie restaurée ne doit rien pouvoir glisser d'autre dans le style
+// [clé, nom, variable CSS, couleur d'origine]
+const COLS = [['bg', 'Fond', '--bg', '#000000'], ['card', 'Blocs', '--card', '#111111'], ['ink', 'Texte', '--ink', '#f4f4f4'], ['green', 'Croissance, fait', '--green', '#5fd38d'], ['violet', 'Floraison', '--violet', '#b78cff'], ['blue', 'Arrosage', '--blue', '#3b9cff'], ['yellow', 'Engrais', '--yellow', '#f2c94c'], ['pink', 'Curing', '--pink', '#ff8fcf'], ['red', 'Retard, fin', '--red', '#ff6b6b']];
+const uiCol = k => hex((ui('cols') || {})[k]), tabCol = id => hex((ui('tabs') || {})[id]);
+const LOOKS = {
+  origine: ['Origine', {}, {}],
+  ocean: ['Océan', { bg: '#03131f', card: '#0a2233', green: '#3fd0c9', violet: '#7aa8ff', blue: '#4fb8ff' }, '#4fb8ff'],
+  foret: ['Forêt', { bg: '#07140c', card: '#10251a', green: '#7ddc6f', violet: '#d3a4ff', yellow: '#e9d46a' }, '#7ddc6f'],
+  braise: ['Braise', { bg: '#160806', card: '#2a120d', green: '#ff9f5a', violet: '#ff7fb0', blue: '#ffc46b', red: '#ff5a4d' }, '#ff9f5a'],
+  prune: ['Prune', { bg: '#120a1f', card: '#211433', green: '#9be08a', violet: '#d08cff', blue: '#8f9dff' }, '#d08cff'],
+  gris: ['Sobre', { bg: '#0d0d0d', card: '#1a1a1a' }, '#d0d0d0']
+};
+const lookOn = id => { const [, c, t] = LOOKS[id], a = ui('cols') || {}, b = ui('tabs') || {}; const same = (x, y) => Object.keys({ ...x, ...y }).every(k => x[k] === y[k]); return same(a, c) && same(b, typeof t === 'string' ? Object.fromEntries(Object.keys(TABS).map(k => [k, t])) : t); };
+// fonds dessinés, sans image à charger
+const WALLS = { feuilles: ['Feuilles', `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><g fill="#2f7a4c"><path d="M20 60q0-32 34-34 0 32-34 34z"/><path d="M80 110q-4-30 28-36 4 30-28 36z"/><path d="M78 40q-22-6-20-30 22 6 20 30z"/></g></svg>')}") #0e2a1a`],
+  aurore: ['Aurore', 'radial-gradient(90% 60% at 15% 10%,#1f8f6b,transparent),radial-gradient(90% 60% at 90% 45%,#5a3fb0,transparent),radial-gradient(90% 50% at 30% 100%,#155a8a,transparent),#071018'],
+  coucher: ['Coucher', 'linear-gradient(180deg,#2b1055,#a83e6c 55%,#f08a4b)'],
+  points: ['Points', 'radial-gradient(circle,#6a6a6a 1.6px,transparent 2px) 0 0/22px 22px,#1a1a1a'] };
+// images choisies par Quentin : base à part, pour ne pas les mélanger aux photos des cultures
+const FD = (() => {
+  let p; const open = () => p || (p = new Promise((res, rej) => { const r = indexedDB.open('mes-cultures-fonds', 1); r.onupgradeneeded = () => r.result.createObjectStore('fonds', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
+  const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('fonds', mode); let q; t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('écriture annulée')); try { q = fn(t.objectStore('fonds')); } catch (e) { t.abort(); rej(e); } }));
+  return { all: () => tx('readonly', s => s.getAll()), put: o => tx('readwrite', s => s.put(o)), del: id => tx('readwrite', s => s.delete(id)), replace: l => tx('readwrite', s => { s.clear(); l.forEach(o => s.put(o)); }) };
+})();
+let FONDS = {};
+const fondUrl = id => FONDS[id] ? FONDS[id].url : '';
+async function loadFonds() { try { const a = await FD.all(); Object.values(FONDS).forEach(f => URL.revokeObjectURL(f.url)); FONDS = {}; a.forEach(o => { FONDS[o.id] = { blob: o.blob, url: URL.createObjectURL(o.blob) }; }); } catch (e) {} applyUi(); render(); }
+async function setFond(id, file) {
+  try { await FD.put({ id, blob: await shrink(file, id.startsWith('tab-') ? 700 : 1800) }); if (id === 'app') setUi('wall', 'photo'); if (id === 'lock') setUi('lockWall', 'photo'); await loadFonds(); toast('Image mise en fond'); } catch (e) { toast('Image impossible à lire'); }
+}
+const wallCss = (v, id) => v === 'photo' ? (fondUrl(id) ? `url(${fondUrl(id)}) center/cover` : '') : WALLS[v] ? WALLS[v][1] : '';
+function applyUi() {
+  const r = document.documentElement.style, b = document.body;
+  for (const [k, , css] of COLS) uiCol(k) ? r.setProperty(css, uiCol(k)) : r.removeProperty(css);
+  const card = uiCol('card');
+  for (const [v, x] of [['--card2', `color-mix(in srgb,${card} 90%,#fff)`], ['--line', `color-mix(in srgb,${card} 84%,#fff)`], ['--t1', card], ['--t2', `color-mix(in srgb,${card} 75%,#000)`]]) card ? r.setProperty(v, x) : r.removeProperty(v);
+  for (const k of ['size', 'view', 'corner', 'fill', 'bar', 'keys']) b.dataset['ui' + k] = ui(k);
+  let w = $('#wall'); if (!w) { w = document.createElement('div'); w.id = 'wall'; w.innerHTML = '<i></i><u></u>'; b.prepend(w); }
+  const css = wallCss(ui('wall'), 'app'); b.classList.toggle('walled', !!css);
+  w.firstChild.style.background = css; w.firstChild.style.filter = num(ui('wallBlur')) ? `blur(${num(ui('wallBlur'))}px)` : ''; w.lastChild.style.opacity = num(ui('wallDark')) / 100;
+  const l = wallCss(ui('lockWall'), 'lock'), d = num(ui('lockDark')) / 100;
+  $('#lock').style.background = l ? `linear-gradient(rgba(0,0,0,${d}),rgba(0,0,0,${d})),${l}` : '';
+}
+const segUi = (k, opts) => `<div class="aseg" style="grid-template-columns:repeat(${opts.length},1fr)">${opts.map(([v, l]) => `<button data-ui="${k}:${v}" class="${String(ui(k)) === v ? 'on' : ''}" aria-pressed="${String(ui(k)) === v}">${l}</button>`).join('')}</div>`;
+const optUi = (lab, k, opts) => `<p class="olab">${lab}</p>${segUi(k, opts)}`;
+const wallPick = (k, id) => `<div class="walls">${[['', 'Aucun', 'var(--bg)'], ...Object.entries(WALLS).map(([v, [n, c]]) => [v, n, c]), ...(FONDS[id] ? [['photo', 'Ma photo', wallCss('photo', id)]] : [])].map(([v, n, c]) => `<button data-ui="${k}:${v}" class="${ui(k) === v ? 'on' : ''}" aria-pressed="${ui(k) === v}"><i style="background:${esc(c)}"></i>${n}</button>`).join('')}</div>
+  <div class="btns" style="margin-top:12px"><label class="btn" style="margin:0;flex:1">${FONDS[id] ? 'Changer ma photo' : 'Choisir une photo'}<input type="file" accept="image/*" data-fond="${id}" hidden></label>${FONDS[id] ? `<button class="btn danger" data-fdel="${id}">Retirer</button>` : ''}</div>`;
+const slide = (lab, k, max, u) => `<label style="margin:16px 0 0"><span>${lab} : <b id="v-${k}">${num(ui(k))}${u}</b></span><input type="range" min="0" max="${max}" value="${num(ui(k))}" data-uir="${k}" data-u="${u}"></label>`;
+const swatch = (attr, name, v, custom) => `<label class="swl"><input type="color" ${attr} value="${v}"><span>${name}</span>${custom ? '<i>modifié</i>' : ''}</label>`;
+const lockKind = () => lockData && lockData.kind === 'schema' ? 'schema' : ui('pad');
+function vApparence() {
+  return `${top('Apparence')}<p class="mute small">Tout change tout de suite. Rien ne touche à tes cultures.</p>
+  <h2>Ambiance</h2><div class="looks">${Object.entries(LOOKS).map(([id, [n, c, t]]) => `<button data-look="${id}" class="${lookOn(id) ? 'on' : ''}" aria-pressed="${lookOn(id)}"><i style="background:${c.bg || '#000'}"><u style="background:${c.card || '#1b1b1b'}"></u><u style="background:${typeof t === 'string' ? t : '#5fd38d'}"></u><u style="background:${c.violet || '#b78cff'}"></u></i>${n}</button>`).join('')}</div>
+  <h2>Couleurs</h2><div class="card sws">${COLS.map(([k, n, , def]) => swatch(`data-col="${k}"`, n, uiCol(k) || def, uiCol(k))).join('')}</div>
+  <h2>Onglets</h2><div class="card"><div class="tiles demo">${tile('journal', 'exemple', 5)}${tile('album', 'exemple', 27)}</div>
+    ${optUi('Taille', 'size', [['s', 'Petits'], ['m', 'Moyens'], ['l', 'Grands']])}
+    ${optUi('Affichage', 'view', [['g2', 'Par 2'], ['g3', 'Par 3'], ['liste', 'Liste']])}
+    ${optUi('Coins', 'corner', [['rond', 'Ronds'], ['doux', 'Doux'], ['carre', 'Carrés']])}
+    ${optUi('Remplissage', 'fill', [['degrade', 'Dégradé'], ['plein', 'Coloré'], ['contour', 'Contour']])}
+    ${optUi('Barre du bas', 'bar', [['noms', 'Icônes et noms'], ['icones', 'Icônes seules']])}
+    ${optUi('Onglets aussi sur l\'accueil', 'home', [['non', 'Non'], ['oui', 'Oui, sous les cultures']])}</div>
+  <h2>Chaque onglet</h2><div class="card tabcs">${Object.entries(TABS).map(([id, [n, col]]) => `<div class="row">${swatch(`data-tabcol="${id}"`, n, tabCol(id) || col, tabCol(id))}<label class="btn">${FONDS['tab-' + id] ? 'Changer' : 'Image'}<input type="file" accept="image/*" data-fond="tab-${id}" hidden></label>${FONDS['tab-' + id] ? `<button class="iconbtn" data-fdel="tab-${id}" aria-label="Retirer l'image de ${n}">×</button>` : ''}</div>`).join('')}</div>
+  <h2>Fond d'écran de l'appli</h2><div class="card">${wallPick('wall', 'app')}${ui('wall') ? slide('Assombrir', 'wallDark', 90, ' %') + slide('Flou', 'wallBlur', 20, ' px') : ''}</div>
+  <h2>Écran de code</h2><div class="card"><p class="olab" style="margin-top:0">Pour ouvrir l'appli</p>
+    <div class="aseg three">${[['chiffres', 'Chiffres'], ['symboles', 'Symboles'], ['schema', 'Schéma']].map(([v, l]) => `<button data-lk="${v}" class="${lockKind() === v ? 'on' : ''}" aria-pressed="${lockKind() === v}">${l}</button>`).join('')}</div>
+    <p class="hint" style="margin:8px 0 0">${{ chiffres: 'Un code à 4 chiffres.', symboles: 'Le même code à 4 touches, avec des dessins à la place des chiffres. Les touches sont aux mêmes endroits.', schema: 'Un dessin à tracer en reliant au moins 4 points.' }[lockKind()]}</p>
+    ${lockKind() === 'schema' ? '' : optUi('Touches', 'keys', [['rond', 'Rondes'], ['carre', 'Carrées'], ['nu', 'Sans fond']])}
+    ${optUi('Logo', 'lockLogo', [['oui', 'Affiché'], ['non', 'Caché']])}
+    <p class="olab">Fond de l'écran de code</p>${wallPick('lockWall', 'lock')}${ui('lockWall') ? slide('Assombrir', 'lockDark', 90, ' %') : ''}
+    <div class="btns"><button class="btn" id="lockSee" style="flex:1">Voir l'écran de code</button><button class="btn" id="chCode" style="flex:1">Changer le code</button></div></div>
+  <h2>Texte</h2><div class="card"><label style="margin:0"><span>Taille du texte</span><select id="sFs">${[[1, 'Normale'], [1.1, 'Grande'], [1.2, 'Très grande'], [1.3, 'Énorme']].map(([v, l]) => `<option value="${v}" ${num(S.set.fs || 1) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+  <div class="btns" style="margin-top:28px"><button class="btn" id="uiReset" style="flex:1">Remettre le look d'origine</button></div><p class="hint" style="margin-top:8px">Tes images restent enregistrées, et ta façon d'ouvrir l'appli ne change pas.</p>`;
 }
 
 // ---------- Ajouts rapides ----------
@@ -346,12 +442,6 @@ function waterSheet() {
   const all = byDay(allEvents())[today()] || [];
   const run = runningC().map(c => ({ c, es: all.filter(e => e.c === c && (e.t === 'water' || e.t === 'fert')) })).filter(x => x.es.length);
   openSheet(`<h2>Arrosage d'aujourd'hui</h2><div class="card">${run.map(x => dayRows(x.es)).join('') || '<p class="mute">Rien de prévu aujourd\'hui.</p>'}</div>
-    <div class="btns"><button class="btn" id="cancel" style="flex:1">Fermer</button></div>`, () => { $('#cancel').onclick = () => closeSheet(); });
-}
-// « Plus » : tous les onglets
-function moreSheet() {
-  const L = [['album', 'album', 'Album'], ['recolte', 'recolte', 'Récolte'], ['curing', 'curing', 'Curing'], ['graines', 'graines', 'Graines'], ['engrais', 'engrais', 'Engrais'], ['memos', 'memo', 'Notes'], ['stats', 'stats', 'Statistiques'], ['recherche', 'search', 'Recherche'], ['reglages', 'reglages', 'Réglages']];
-  openSheet(`<h2>Tous les onglets</h2><div class="qgrid three">${L.map(([h, i, t]) => `<button data-go="${h}">${ICO[i]}<b>${t}</b></button>`).join('')}</div>
     <div class="btns"><button class="btn" id="cancel" style="flex:1">Fermer</button></div>`, () => { $('#cancel').onclick = () => closeSheet(); });
 }
 // quitter une feuille puis changer d'écran (sinon le retour arrière annule le changement)
@@ -590,6 +680,7 @@ const vEngrais = () => `${top('Engrais')}<p class="mute small" style="margin-bot
 
 function vReglages() {
   return `${top('Réglages')}
+  <div class="tiles"><a class="tile wide" href="#apparence" style="--glow:#ff8fcf"><div class="tic"><svg viewBox="0 0 48 48" fill="none" stroke="#f4f4f4" stroke-width="3"><path d="M24 6a18 18 0 1 0 0 36c4 0 4-3 3-5-2-4 1-7 5-7h4c4 0 6-3 6-7C42 13 34 6 24 6z"/><g stroke="none"><circle cx="15" cy="22" r="3" fill="#5fd38d"/><circle cx="22" cy="14" r="3" fill="#f2c94c"/><circle cx="32" cy="16" r="3" fill="#ff8fcf"/></g></svg></div><div><b>Apparence</b><span>Couleurs, onglets, fonds d'écran, écran de code</span></div><i class="go">›</i></a></div>
   <h2>Pour une nouvelle culture</h2>
   <div class="card">
     <label style="margin:0"><span>Arrosage proposé tous les (jours, 0 = aucun)</span><input type="number" inputmode="numeric" id="sWater" value="${esc(S.set.water)}"></label>
@@ -607,8 +698,6 @@ function vReglages() {
     <div class="btns"><button class="btn" id="chCode">Changer le code</button><button class="btn" id="chRecov">Changer la question de secours</button></div>
     <div id="bioBox" class="btns">${lockData && lockData.bio ? '<span class="pill">Empreinte activée</span><button class="btn" id="bioOff">Désactiver l\'empreinte</button>' : ''}</div>
     <p class="hint" id="bioHint" style="margin:8px 0 0"></p></div>
-  <h2>Affichage</h2>
-  <div class="card"><label style="margin:0"><span>Taille du texte</span><select id="sFs">${[[1, 'Normale'], [1.1, 'Grande'], [1.2, 'Très grande'], [1.3, 'Énorme']].map(([v, l]) => `<option value="${v}" ${num(S.set.fs || 1) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
   <h2>Rendement au m²</h2>
   <div class="card">
     <div class="two"><label><span>Surface d'une culture (m²)</span><input type="number" inputmode="decimal" step="0.1" id="sArea" value="${esc(AREA())}"></label><label><span>Objectif (g/m²)</span><input type="number" inputmode="numeric" id="sGoal" value="${esc(GOAL())}"></label></div>
@@ -638,7 +727,13 @@ const DB = (() => {
     const t = db.transaction('photos', mode), req = fn(t.objectStore('photos'));
     t.oncomplete = () => res(req && req.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
   }));
-  return { put: o => tx('readwrite', s => s.put(o)), del: id => tx('readwrite', s => s.delete(id)), all: () => tx('readonly', s => s.getAll()), clear: () => tx('readwrite', s => s.clear()) };
+  return { put: o => tx('readwrite', s => s.put(o)), del: id => tx('readwrite', s => s.delete(id)), all: () => tx('readonly', s => s.getAll()), clear: () => tx('readwrite', s => s.clear()),
+    // tout remplacer d'un coup : si une seule photo refuse d'entrer, la base revient toute seule comme avant
+    replace: list => open().then(db => new Promise((res, rej) => {
+      const t = db.transaction('photos', 'readwrite'), s = t.objectStore('photos');
+      t.oncomplete = () => res(); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('écriture annulée'));
+      try { s.clear(); list.forEach(p => s.put(p)); } catch (e) { t.abort(); rej(e); }
+    })) };
 })();
 let PH = []; // métadonnées + images en mémoire
 const URLS = {};
@@ -652,15 +747,43 @@ async function shrink(file, max) {
   return new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
 }
 async function addPhotos(cid, files, day) {
-  let n = 0;
+  let n = 0; const bad = [];
   for (const f of files) {
     try {
       const when = day ? new Date(pd(day).getTime() + (Date.now() - pd(today()).getTime()) + n) : f.lastModified ? new Date(f.lastModified) : new Date();
       const rec = { id: uid(), cid, d: day || ds(when), at: when.getTime(), blob: await shrink(f, 1800), thumb: await shrink(f, 420), text: '' };
       await DB.put(rec); PH.push(rec); n++;
-    } catch (e) {}
+    } catch (e) { bad.push(f); }
   }
-  render(); const cc = S.cultures.find(x => x.id === cid); toast(n ? `${n} photo${n > 1 ? 's' : ''} ajoutée${n > 1 ? 's' : ''}${cc ? ' à ' + cc.name : ''}` : 'Photo impossible à lire');
+  render(); const cc = S.cultures.find(x => x.id === cid); toast(n ? `${n} photo${n > 1 ? 's' : ''} ajoutée${n > 1 ? 's' : ''}${bad.length ? `, ${bad.length} illisible${bad.length > 1 ? 's' : ''}` : cc ? ' à ' + cc.name : ''}` : 'Photo impossible à lire');
+  return bad; // celles qui n'ont pas pu être ajoutées
+}
+
+// ---------- « Partager » de la Galerie vers Sticky ----------
+// sw.js range les photos reçues dans le cache « sticky-partage » ; elles y restent tant qu'elles ne sont pas ajoutées ou refusées.
+const SHARE = 'sticky-partage';
+let shared = [], shareCid = '', shareUrls = [];
+async function loadShared() {
+  try {
+    const c = await caches.open(SHARE), out = [];
+    for (const k of await c.keys()) { const r = await c.match(k), b = await r.blob(); out.push(new File([b], 'photo', { type: b.type, lastModified: +r.headers.get('x-date') || Date.now() })); }
+    if (out.length) shared = out;
+  } catch (e) {}
+  if (shared.length && route() !== 'partage') location.hash = 'partage'; else if (route() === 'partage') render();
+}
+async function clearShared() { shared = []; shareUrls.forEach(u => URL.revokeObjectURL(u)); shareUrls = []; try { await caches.delete(SHARE); } catch (e) {} }
+function vPartage() {
+  const list = cultSort().filter(c => c.start <= today()), run = runningC(), n = shared.length;
+  if (!n) return `${top('Photos reçues')}<div class="empty">Aucune photo en attente.<br>Dans la Galerie : Partager, puis Sticky.</div>`;
+  if (!list.length) return `${top('Photos reçues')}<div class="empty">${n} photo${n > 1 ? 's' : ''} en attente. Crée d'abord une culture pour les ranger.</div><div class="btns"><a class="btn main" href="#cultures" style="flex:1">Voir les cultures</a><button class="btn" id="shNo" style="flex:1">Ne pas les ajouter</button></div>`;
+  if (!list.some(c => c.id === shareCid)) shareCid = (run[run.length - 1] || list[0]).id;
+  shareUrls.forEach(u => URL.revokeObjectURL(u)); shareUrls = shared.slice(0, 6).map(f => URL.createObjectURL(f));
+  return `${top('Photos reçues')}<p class="mute" style="margin-bottom:10px">${n} photo${n > 1 ? 's' : ''} de la Galerie</p>
+    <div class="grid3">${shareUrls.map(u => `<img src="${u}" alt="Photo reçue">`).join('')}</div>${n > 6 ? `<p class="mute small" style="margin-top:6px">et ${n - 6} de plus</p>` : ''}
+    <h2>Dans quelle culture ?</h2><div class="list">${list.map(c => `<button class="card row pick" data-shc="${esc(c.id)}" aria-pressed="${c.id === shareCid}"><span class="chk">${c.id === shareCid ? '✓' : ''}</span><b class="grow">${esc(c.name)}</b><span class="mute small">${state(c)}</span></button>`).join('')}</div>
+    <div style="margin-top:18px">${field('Jour', `<input type="date" id="shD" value="${today()}" max="${today()}">`)}</div>
+    <div class="btns" style="margin-top:0"><button class="btn main" id="shOk" style="flex:1 1 100%">Ajouter ${n > 1 ? `les ${n} photos` : 'la photo'}</button><button class="btn" id="shNo" style="flex:1 1 100%">Ne pas ${n > 1 ? 'les' : 'l\''} ajouter</button></div>
+    <p class="hint" style="margin-top:12px">Les photos restent aussi dans ta Galerie.</p>`;
 }
 
 // ---------- Durées et résultats d'une culture ----------
@@ -863,12 +986,15 @@ async function zipPhotos(which) {
   try { const z = await makeZip(files); dlBlob(`photos-${which === 'all' ? 'toutes' : safeName(cname(which))}-${today()}.zip`, z); toast(`${ps.length} photo${ps.length > 1 ? 's' : ''} enregistrée${ps.length > 1 ? 's' : ''} (.zip)`); }
   catch (e) { toast('Échec de la récupération'); }
 }
-function dlBlob(name, blob) {
+// renvoie false si l'enregistrement a été refusé
+async function dlBlob(name, blob) {
+  if (window.claude && window.claude.use) { // aperçu Claude : les téléchargements passent par lui
+    try { const d = await window.claude.use('downloads'); if (!d) return false; await d.save({ filename: name.replace(/\.sticky$/, '.sticky.txt'), data: blob }); return true; } catch (e) { return false; }
+  }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
-  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  return true;
 }
-
-// ---------- Récolte ----------
 function vRecolte() {
   const list = cultSort().filter(c => c.start <= today());
   return `${top('Récolte')}
@@ -1095,23 +1221,121 @@ function vStatsOne(id) {
 }
 
 // ---------- Copie de secours complète (avec photos) ----------
-const toData = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
-async function exportAll() {
-  toast('Préparation de la copie…');
-  let photos = [];
-  try { photos = await Promise.all((await DB.all()).map(async p => ({ ...p, blob: await toData(p.blob), thumb: p.thumb ? await toData(p.thumb) : null }))); } catch (e) {}
-  S.set.lastBackup = today(); delete S.set.backupSnooze; save();
-  download(`cultures-sauvegarde-${today()}.json`, JSON.stringify({ ...S, photos }), 'application/json');
-  render(); toast('Copie enregistrée dans les téléchargements');
+// Règle : une copie n'est notée comme faite qu'après avoir été relue en entier et comparée à ce qu'il y a dans l'appli.
+const plur = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+const toData = b => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = () => rej(f.error); f.readAsDataURL(b); });
+function fromData(u) {
+  const m = /^data:([^;,]*);base64,(.+)$/.exec(u || ''); if (!m) throw new Error('image illisible');
+  const bin = atob(m[2]), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+  return new Blob([a], { type: m[1] || 'image/jpeg' });
 }
-async function importAll(d) {
-  const b = blank(); const { photos, ...rest } = d;
-  S = { ...b, ...rest, set: { ...b.set, ...(rest.set || {}) } }; migrate(); save();
-  if (Array.isArray(photos)) {
-    await DB.clear().catch(() => {});
-    for (const p of photos) { try { await DB.put({ ...p, blob: await (await fetch(p.blob)).blob(), thumb: p.thumb ? await (await fetch(p.thumb)).blob() : null }); } catch (e) {} }
+const dataSize = u => { const i = u.indexOf(',') + 1; return (u.length - i) / 4 * 3 - (u.endsWith('==') ? 2 : u.endsWith('=') ? 1 : 0); };
+// copie protégée : en-tête + sel + iv + données chiffrées (AES-256-GCM, clé tirée du mot de passe par PBKDF2)
+const MAGIC = 'STICKY-PROTEGE-1\n', PBN = 600000;
+async function pwKey(pw, salt, use) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw.normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: PBN }, k, { name: 'AES-GCM', length: 256 }, false, [use]);
+}
+async function sealBlob(blob, pw) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const out = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await pwKey(pw, salt, 'encrypt'), await blob.arrayBuffer());
+  return new Blob([MAGIC, salt, iv, out], { type: 'application/octet-stream' });
+}
+const isSealed = async blob => await blob.slice(0, MAGIC.length).text() === MAGIC;
+async function openSealed(blob, pw) {
+  const a = await blob.slice(MAGIC.length).arrayBuffer(), k = await pwKey(pw, a.slice(0, 16), 'decrypt');
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: a.slice(16, 28) }, k, a.slice(28)));
+}
+// fabrique la copie puis la relit ; renvoie le fichier et les photos qui n'ont pas pu y entrer
+async function makeBackup(pw) {
+  const rows = await DB.all(), parts = [], sizes = {}; let bad = 0;
+  const state0 = { ...S, set: { ...S.set, lastBackup: today() } }; delete state0.set.backupSnooze; delete state0.photos; delete state0.fonds;
+  const head = JSON.stringify(state0);
+  for (const p of rows) {
+    try { parts.push((parts.length ? ',' : '') + JSON.stringify({ ...p, blob: await toData(p.blob), thumb: p.thumb ? await toData(p.thumb) : null })); sizes[p.id] = p.blob.size; }
+    catch (e) { bad++; }
   }
-  await loadPhotos(); render(); toast('Copie restaurée');
+  const fonds = []; for (const o of await FD.all()) { try { fonds.push({ id: o.id, blob: await toData(o.blob) }); } catch (e) { bad++; } }
+  const fTxt = JSON.stringify(fonds);
+  let blob = new Blob([head.slice(0, -1), ',"fonds":', fTxt, ',"photos":[', ...parts, ']}'], { type: 'application/json' });
+  if (pw) blob = await sealBlob(blob, pw);
+  // relecture complète
+  const back = JSON.parse(pw ? await openSealed(blob, pw) : await blob.text()), { photos, fonds: fb, ...rest } = back;
+  if (JSON.stringify(rest) !== head || JSON.stringify(fb) !== fTxt) throw new Error('les données relues sont différentes');
+  const ids = Object.keys(sizes);
+  if (photos.length !== ids.length || photos.some(p => !p.blob || dataSize(p.blob) !== sizes[p.id])) throw new Error('les photos relues sont différentes');
+  return { blob, name: `cultures-sauvegarde-${today()}${pw ? '-protegee.sticky' : '.json'}`, total: rows.length + (bad - (rows.length - ids.length)), ok: ids.length, bad };
+}
+const lastTxt = () => S.set.lastBackup ? `Ta dernière copie notée reste celle du ${fmt(S.set.lastBackup, { day: 'numeric', month: 'long', year: 'numeric' })}.` : 'Tu n\'as encore aucune copie.';
+const closeBtn = '<button class="btn" id="cancel" style="flex:1">Fermer</button>';
+let bkRun = 0; // une fabrication abandonnée (feuille fermée) ne doit pas rouvrir ou modifier la feuille suivante
+function backupSheet() {
+  const my = ++bkRun;
+  openSheet(`<h2>Copie de secours</h2><p class="small mute">Tout part dans un seul fichier : cultures, historique, graines, engrais, notes, apparence et ${plur(PH.length, 'photo')}.</p>
+    <label class="card row" style="margin:16px 0 14px"><input type="checkbox" id="bkP" style="width:24px;min-height:24px;height:24px;flex:none"><span class="grow" style="margin:0;color:var(--ink);font-size:16px">Protéger par un mot de passe</span></label>
+    <div id="bkPw" hidden>${field('Mot de passe (8 caractères au moins)', '<input type="password" id="bk1" autocomplete="new-password">')}${field('Encore une fois', '<input type="password" id="bk2" autocomplete="new-password">')}
+      <div class="card small bkcard" style="margin:0 0 14px"><b>Note-le quelque part.</b> Sans lui, personne ne pourra ouvrir cette copie. Il n'est enregistré nulle part.</div></div>
+    <p class="small" id="bkMsg" role="status" style="color:var(--red)"></p>
+    <div class="btns"><button class="btn main" id="bkGo" style="flex:1">Faire la copie</button><button class="btn" id="cancel" style="flex:1">Annuler</button></div>`, () => {
+    $('#cancel').onclick = () => closeSheet();
+    $('#bkP').onchange = e => { $('#bkPw').hidden = !e.target.checked; };
+    $('#bkGo').onclick = async () => {
+      const pw = $('#bkP').checked ? $('#bk1').value : '';
+      if ($('#bkP').checked) {
+        if (pw.length < 8) return void ($('#bkMsg').textContent = 'Il faut au moins 8 caractères.');
+        if (pw !== $('#bk2').value) return void ($('#bkMsg').textContent = 'Les deux mots de passe ne sont pas pareils.');
+      }
+      $('#sheetIn').innerHTML = '<h2>Copie en cours…</h2><p class="mute">Je la fabrique, puis je la relis pour vérifier que tout y est.</p>';
+      let r = null, err = null;
+      try { r = await makeBackup(pw); } catch (e) { err = e; }
+      if (my !== bkRun || !sheetOpen) return;
+      if (err) return backupFail(err);
+      r.bad ? backupPart(r) : backupOk(r, !!pw);
+    };
+  });
+}
+function backupFail(err) {
+  $('#sheetIn').innerHTML = `<h2 style="color:var(--red)">Copie ratée</h2><p>Aucun fichier n'a été enregistré. ${lastTxt()}</p><p class="mute small" style="margin-top:8px">Raison : ${esc(err.message || err)}</p>
+    <div class="btns"><button class="btn main" id="bkRe" style="flex:1">Réessayer</button>${closeBtn}</div>`;
+  $('#bkRe').onclick = e => { e.stopPropagation(); backupSheet(); }; $('#cancel').onclick = () => closeSheet();
+}
+function backupPart(r) {
+  $('#sheetIn').innerHTML = `<h2 style="color:var(--red)">Copie incomplète</h2><p>${plur(r.bad, 'photo')} sur ${r.total} ${r.bad > 1 ? 'sont illisibles' : 'est illisible'}. ${lastTxt()}</p>
+    <p class="mute small" style="margin-top:8px">Tu peux garder cette copie sans ${r.bad > 1 ? 'elles' : 'elle'}, mais elle ne comptera pas comme une copie complète.</p>
+    <div class="btns"><button class="btn main" id="bkRe" style="flex:1 1 100%">Réessayer</button><button class="btn" id="bkAny" style="flex:1 1 100%">Enregistrer quand même</button>${closeBtn}</div>`;
+  $('#bkRe').onclick = e => { e.stopPropagation(); backupSheet(); }; $('#cancel').onclick = () => closeSheet();
+  $('#bkAny').onclick = async () => { if (await dlBlob(r.name.replace('cultures-sauvegarde', 'cultures-INCOMPLETE'), r.blob) === false) return toast('Enregistrement refusé'); closeSheet(); toast('Copie incomplète enregistrée'); };
+}
+function backupOk(r, sealed) {
+  const mo = r.blob.size / 1048576;
+  $('#sheetIn').innerHTML = `<h2 style="color:var(--green)">Copie vérifiée</h2><div class="card"><p>${plur(S.cultures.length, 'culture')}</p><p>${r.ok} photo${r.ok > 1 ? 's' : ''} sur ${r.total}</p><p>${plur(Object.keys(S.done).length, 'tâche')} cochée${Object.keys(S.done).length > 1 ? 's' : ''}</p><p>${sealed ? 'Protégée par ton mot de passe' : 'Sans mot de passe'} · ${mo < 0.1 ? 'moins de 0,1' : nf(mo)} Mo</p></div>
+    <p class="small mute" style="margin-top:12px">Touche le bouton pour la ranger dans les téléchargements, sous le nom <b>${esc(r.name)}</b>.</p>
+    <div class="btns"><button class="btn main" id="bkSave" style="flex:1 1 100%">Enregistrer le fichier</button>${closeBtn}</div>`;
+  $('#cancel').onclick = () => closeSheet();
+  $('#bkSave').onclick = async () => {
+    if (await dlBlob(r.name, r.blob) === false) return toast('Enregistrement refusé : la copie n\'est pas faite');
+    S.set.lastBackup = today(); delete S.set.backupSnooze; save();
+    closeSheet(); render(); toast('Copie envoyée dans les téléchargements');
+  };
+}
+// restauration : tout est décodé AVANT de toucher à quoi que ce soit, et l'état actuel revient si l'écriture rate
+function readBackup(d) {
+  const { photos, fonds, ...rest } = d, list = Array.isArray(photos) ? [] : null, fl = Array.isArray(fonds) ? [] : null; let bad = 0;
+  for (const o of fl ? fonds : []) { try { fl.push({ id: String(o.id), blob: fromData(o.blob) }); } catch (e) { bad++; } }
+  for (const p of list ? photos : []) { try { if (!p.id) throw 0; list.push({ ...p, blob: fromData(p.blob), thumb: p.thumb ? fromData(p.thumb) : null }); } catch (e) { bad++; } }
+  return { rest, list, fl, bad };
+}
+async function importAll({ rest, list, fl }) {
+  const oldF = fl ? await FD.all() : null;
+  const b = blank(), keepS = S, keepTxt = JSON.stringify(S);
+  try {
+    S = { ...b, ...rest, set: { ...b.set, ...(rest.set || {}) } }; migrate();
+    localStorage.setItem(KEY, JSON.stringify(S));
+    if (fl) await FD.replace(fl);
+    if (list) await DB.replace(list);
+  } catch (e) { if (oldF) await FD.replace(oldF).catch(() => {}); S = keepS; localStorage.setItem(KEY, keepTxt); throw e; }
+  for (const k in URLS) { URL.revokeObjectURL(URLS[k]); delete URLS[k]; }
+  save(); await loadPhotos(); await loadFonds();
 }
 
 // ---------- Curing (un bocal par variété de chaque culture finie) ----------
@@ -1256,14 +1480,14 @@ function jarForm(c, id) {
     });
 }
 
-const VIEWS = { recherche: vSearch, '': vHome, agenda: vAgenda, cultures: vCultures, journal: vJournal, recolte: vRecolte, curing: vCuring, album: vAlbum, memos: vMemos, stats: vStats, graines: vGraines, engrais: vEngrais, reglages: vReglages };
+const VIEWS = { plus: vPlus, apparence: vApparence, partage: vPartage, recherche: vSearch, '': vHome, agenda: vAgenda, cultures: vCultures, journal: vJournal, recolte: vRecolte, curing: vCuring, album: vAlbum, memos: vMemos, stats: vStats, graines: vGraines, engrais: vEngrais, reglages: vReglages };
 // barre du bas : toujours là, sauf sur l'écran de code
 function drawNav(r) {
   let n = $('#bnav');
   if (!n) { n = document.createElement('nav'); n.id = 'bnav'; n.className = 'bnav'; document.body.appendChild(n); }
   const sec = r.split('-')[0], items = [['', 'home', 'Accueil'], ['agenda', 'agenda', 'Agenda'], ['cultures', 'cultures', 'Cultures'], ['journal', 'journal', 'Journal']];
   const inMore = !['', 'agenda', 'cultures', 'culture', 'journal'].includes(sec);
-  n.innerHTML = items.map(([h, i, t]) => `<a href="#${h}" class="${(sec === h || (h === 'cultures' && sec === 'culture')) ? 'on' : ''}">${ICO[i]}<span>${t}</span></a>`).join('') + `<button id="more" class="${inMore ? 'on' : ''}">${ICO.more}<span>Plus</span></button>`;
+  n.innerHTML = items.map(([h, i, t]) => `<a href="#${h}" class="${(sec === h || (h === 'cultures' && sec === 'culture')) ? 'on' : ''}">${ICO[i]}<span>${t}</span></a>`).join('') + `<a href="#plus" class="${inMore ? 'on' : ''}">${ICO.more}<span>Plus</span></a>`;
 }
 function route() { return (location.hash || '').slice(1); }
 function render() {
@@ -1506,12 +1730,7 @@ function askDelete(what, doIt) {
 }
 
 // ---------- Copie de secours et agenda du téléphone ----------
-function download(name, text, type) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type }));
-  a.download = name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-}
+const download = (name, text, type) => dlBlob(name, new Blob([text], { type }));
 function exportIcs() {
   const h = (S.set.icsH || '18:00').replace(':', '') + '00', t = today(), lim = addD(t, 60);
   const ev = allEvents().filter(e => e.d >= t && e.d <= lim);
@@ -1548,10 +1767,17 @@ let lockData = (() => { try { return JSON.parse(localStorage.getItem(LOCKK)); } 
 let pin = '', stage = 'enter', first = '', changing = false, target = 'code', hiddenAt = 0, picking = false;
 const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, '');
 const LT = { new1: 'Choisis un code à 4 chiffres', new2: 'Retape le code pour confirmer', enter: 'Entre ton code', forgot: '' };
-function lockScreen(change, tgt) {
+// dessins à la place des chiffres (touche 0 à 9)
+const SYM = ['<circle cx="24" cy="24" r="13"/>', '<path d="M24 6c8 11 13 17 13 23a13 13 0 0 1-26 0c0-6 5-12 13-23z"/>', '<path d="M10 38C8 18 22 8 40 9c1 18-9 32-30 29zM10 38l16-17"/>', '<circle cx="24" cy="24" r="8"/><path d="M24 5v6M24 37v6M5 24h6M37 24h6M11 11l4 4M33 33l4 4M37 11l-4 4M15 33l-4 4"/>', '<path d="M34 31A16 16 0 1 1 20 9a13 13 0 0 0 14 22z"/>', '<path d="M24 6l5.500 12 13 1.500-9.500 9 2.500 13L24 35l-11.500 6.500 2.500-13-9.500-9 13-1.500z"/>', '<path d="M27 5L11 27h11l-2 16 17-23H26z"/>', '<path d="M24 41C10 31 6 24 6 17a9 9 0 0 1 18-3 9 9 0 0 1 18 3c0 7-4 14-18 24z"/>', '<path d="M16 6h16M17 6v7c-5 2-7 5-7 9v14a6 6 0 0 0 6 6h16a6 6 0 0 0 6-6V22c0-4-2-7-7-9V6"/>', '<path d="M24 7l17 30H7z"/>'];
+const keyFace = k => ui('pad') === 'symboles' && k !== '⌫' ? `<svg viewBox="0 0 48 48" width="34" height="34" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${SYM[k]}</svg>` : k;
+let newKind = 'code';
+const kindNow = () => stage === 'enter' ? (lockData && lockData.kind || 'code') : newKind;
+const LTS = { new1: 'Dessine ton schéma', new2: 'Redessine-le pour confirmer', enter: 'Dessine ton schéma' };
+function lockScreen(change, tgt, kind) {
+  newKind = kind || (lockData && lockData.kind) || 'code';
   changing = !!change; target = tgt || 'code'; pin = ''; first = '';
   stage = lockData ? 'enter' : 'new1';
-  drawLock(change ? 'Entre d\'abord ton code actuel' : '');
+  drawLock(tgt === 'voir' ? 'Aperçu : ouvre-le, ou annule' : change ? (kindNow() === 'schema' ? 'Dessine d\'abord ton schéma actuel' : 'Entre d\'abord ton code actuel') : '');
   $('#lock').classList.add('on'); document.body.classList.add('lockd');
 }
 function drawLock(msg, bad) {
@@ -1578,12 +1804,35 @@ function drawLock(msg, bad) {
       <button class="btn danger" type="button" id="lkWipe" style="margin-top:8px">Tout effacer</button></form>`;
     return;
   }
-  $('#lock').innerHTML = `<div class="lockin${bad ? ' shake' : ''}"><img src="icon-192.png" alt="" class="lockic"><p class="locktitle">${LT[stage]}</p><p class="lockmsg">${msg || '&nbsp;'}</p>
-    <div class="dots">${[0, 1, 2, 3].map(i => `<i class="${i < pin.length ? 'on' : ''}"></i>`).join('')}</div>
-    <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'x', 0, '⌫'].map(k => k === 'x' ? (changing ? '<button data-k="cancel" class="small">Annuler</button>' : '<span></span>') : `<button data-k="${k}" aria-label="${k === '⌫' ? 'Effacer' : k}">${k}</button>`).join('')}</div>
+  const sch = kindNow() === 'schema';
+  $('#lock').innerHTML = `<div class="lockin${bad ? ' shake' : ''}">${ui('lockLogo') === 'oui' ? '<img src="icon-192.png" alt="" class="lockic">' : ''}<p class="locktitle">${(sch ? LTS : LT)[stage]}</p><p class="lockmsg">${msg || '&nbsp;'}</p>
+    ${sch ? `<svg id="schema" viewBox="0 0 300 300" role="img" aria-label="Schéma : relie au moins 4 points"><polyline points=""/>${[0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => `<circle cx="${50 + i % 3 * 100}" cy="${50 + Math.floor(i / 3) * 100}" r="11"/>`).join('')}</svg>${changing ? '<button class="btn" data-k="cancel">Annuler</button>' : ''}`
+    : `<div class="dots">${[0, 1, 2, 3].map(i => `<i class="${i < pin.length ? 'on' : ''}"></i>`).join('')}</div>
+    <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'x', 0, '⌫'].map(k => k === 'x' ? (changing ? '<button data-k="cancel" class="small">Annuler</button>' : '<span></span>') : `<button data-k="${k}" aria-label="${k === '⌫' ? 'Effacer' : 'Touche ' + k}">${keyFace(k)}</button>`).join('')}</div>`}
     ${stage === 'enter' && !changing && lockData && lockData.bio ? '<button class="btn" data-k="bio" style="margin-top:14px">Utiliser l\'empreinte</button>' : ''}
-    ${stage === 'enter' && !changing ? '<button class="forgot" data-k="forgot">Code oublié ?</button>' : ''}</div>`;
+    ${stage === 'enter' && !changing ? `<button class="forgot" data-k="forgot">${sch ? 'Schéma' : 'Code'} oublié ?</button>` : ''}</div>`;
 }
+// schéma : on relie les points du doigt ; un point sauté en ligne droite est pris aussi, comme sur Android
+let sPath = null, sBusy = false;
+const sPt = e => { const v = $('#schema'), r = v.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 300, (e.clientY - r.top) / r.height * 300]; };
+const sXY = i => [50 + i % 3 * 100, 50 + Math.floor(i / 3) * 100];
+function sMove(e) {
+  const p = sPt(e), hit = [0, 1, 2, 3, 4, 5, 6, 7, 8].find(i => { const [x, y] = sXY(i); return Math.hypot(x - p[0], y - p[1]) < 36; });
+  if (hit !== undefined && !sPath.includes(hit)) {
+    if (sPath.length) { const a = sPath[sPath.length - 1], mx = (a % 3 + hit % 3) / 2, my = (Math.floor(a / 3) + Math.floor(hit / 3)) / 2, m = my * 3 + mx; if (Number.isInteger(mx) && Number.isInteger(my) && !sPath.includes(m)) sPath.push(m); }
+    sPath.push(hit); vib();
+  }
+  $('#schema polyline').setAttribute('points', [...sPath.map(sXY), p].map(q => q.join()).join(' '));
+  $('#schema').querySelectorAll('circle').forEach((c, i) => c.classList.toggle('on', sPath.includes(i)));
+}
+$('#lock').addEventListener('pointerdown', e => { if (sBusy || !e.target.closest('#schema')) return; e.preventDefault(); sPath = []; $('#lock').setPointerCapture(e.pointerId); sMove(e); });
+$('#lock').addEventListener('pointermove', e => { if (sPath && $('#schema')) sMove(e); });
+$('#lock').addEventListener('pointercancel', () => { sPath = null; if ($('#schema')) drawLock(); });
+$('#lock').addEventListener('pointerup', async () => {
+  if (!sPath) return; const p = sPath; sPath = null;
+  if (p.length < 4) return drawLock(p.length > 1 ? 'Relie au moins 4 points' : '');
+  sBusy = true; pin = 's' + p.join(''); try { await entered(); } finally { sBusy = false; }
+});
 async function keyIn(k) {
   if (k === 'cancel') return unlock();
   if (k === 'forgot') { stage = 'forgot'; return drawLock(); }
@@ -1593,22 +1842,28 @@ async function keyIn(k) {
   pin += k; drawLock();
   if (pin.length < 4) return;
   await new Promise(r => setTimeout(r, 150));
+  return entered();
+}
+// code ou schéma complet : création, confirmation ou vérification
+async function entered() {
+  const sch = kindNow() === 'schema';
   if (stage === 'new1') { first = pin; pin = ''; stage = 'new2'; return drawLock(); }
   if (stage === 'new2') {
-    if (pin !== first) { stage = 'new1'; pin = ''; first = ''; return drawLock('Les deux codes ne sont pas pareils. Recommence.', true); }
+    if (pin !== first) { stage = 'new1'; pin = ''; first = ''; return drawLock(sch ? 'Les deux schémas ne sont pas pareils. Recommence.' : 'Les deux codes ne sont pas pareils. Recommence.', true); }
     const salt = uid() + uid();
-    lockData = { ...(lockData || {}), salt, h: await sha(salt + pin) }; // garde la question de secours
+    lockData = { ...(lockData || {}), salt, kind: newKind, h: await sha(salt + pin) }; // garde la question de secours
     try { localStorage.setItem(LOCKK, JSON.stringify(lockData)); } catch (e) {}
-    toast(changing ? 'Code changé' : 'Code enregistré');
+    toast(sch ? 'Schéma enregistré' : changing ? 'Code changé' : 'Code enregistré');
     if (!lockData.q1) { stage = 'recov'; return drawLock(); }
-    return unlock();
+    unlock(); return render();
   }
   if (await sha(lockData.salt + pin) === lockData.h) {
+    if (changing && target === 'voir') return unlock();
     if (changing) { pin = ''; stage = target === 'recov' ? 'recov' : 'new1'; return drawLock(); }
     if (!lockData.q1) { stage = 'recov'; return drawLock(); }
     return unlock();
   }
-  pin = ''; drawLock('Code incorrect', true);
+  pin = ''; drawLock(sch ? 'Schéma incorrect' : 'Code incorrect', true);
 }
 // ---------- Empreinte (WebAuthn, sur le téléphone seulement) ----------
 // Le code reste toujours utilisable. L'empreinte n'est qu'un raccourci pour déverrouiller l'écran.
@@ -1655,7 +1910,7 @@ $('#lock').addEventListener('click', e => {
   if (b.id === 'lkWipe') {
     if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sûr ? Touche encore'; return; }
     try { localStorage.removeItem(KEY); localStorage.removeItem(LOCKK); } catch (e) {}
-    DB.clear().catch(() => {}).then(() => location.reload());
+    FD.replace([]).catch(() => {}); DB.clear().catch(() => {}).then(() => location.reload());
     return;
   }
   if (b.dataset.k) keyIn(b.dataset.k);
@@ -1677,7 +1932,7 @@ $('#lock').addEventListener('submit', async e => {
     return drawLock('Ce n\'est pas le bon mot');
   }
 });
-document.addEventListener('keydown', e => { if (!$('#lock').classList.contains('on') || e.target.matches('input,textarea')) return; if (/^[0-9]$/.test(e.key)) keyIn(e.key); else if (e.key === 'Backspace') keyIn('⌫'); });
+document.addEventListener('keydown', e => { if (!$('#lock').classList.contains('on') || e.target.matches('input,textarea') || !$('#lock .pad')) return; if (/^[0-9]$/.test(e.key)) keyIn(e.key); else if (e.key === 'Backspace') keyIn('⌫'); });
 // au retour dans l'appli : code redemandé si le délai réglé est passé, ou toujours en mode « à chaque fois » (sauf retour de l'appareil photo ou de la galerie)
 document.addEventListener('click', e => { if (e.target.closest('label') && e.target.closest('label').querySelector('input[type=file]')) picking = true; }, true);
 document.addEventListener('visibilitychange', () => {
@@ -1751,6 +2006,16 @@ document.addEventListener('click', e => {
   if (d.qmemo) return closeAnd(() => memoForm());
   if (d.qwater) return closeAnd(() => waterSheet());
   if (d.go) return goAfterSheet(d.go);
+  if (d.ui) { const i = d.ui.indexOf(':'); setUi(d.ui.slice(0, i), d.ui.slice(i + 1)); applyUi(); return render(); }
+  if (d.look) { const [, c, t] = LOOKS[d.look], u = snap('Couleurs d\'avant remises'); setUi('cols', Object.keys(c).length ? c : undefined); setUi('tabs', typeof t === 'string' ? Object.fromEntries(Object.keys(TABS).map(k => [k, t])) : undefined); applyUi(); render(); return toast('Ambiance changée', u); }
+  if (d.fdel) { const id = d.fdel; if (id === 'app' && ui('wall') === 'photo') setUi('wall'); if (id === 'lock' && ui('lockWall') === 'photo') setUi('lockWall'); FD.del(id).catch(() => {}).then(loadFonds); return; }
+  if (d.lk) {
+    if (d.lk === lockKind()) return;
+    if (d.lk === 'schema') return lockScreen(true, 'code', 'schema');
+    setUi('pad', d.lk); if (lockData && lockData.kind === 'schema') return lockScreen(true, 'code', 'code');
+    return render();
+  }
+  if (d.shc) { const day = val('shD'); shareCid = d.shc; render(); $('#shD').value = day; return; }
   if (d.redo) { const c = S.cultures.find(x => x.id === d.redo); return c && cultForm(null, c); }
   if (d.flo) { const c = S.cultures.find(x => x.id === d.flo); return c && floSheet(c); }
   if (d.ph) return photoView(d.ph);
@@ -1774,14 +2039,21 @@ document.addEventListener('click', e => {
     case 'addFert': return fertForm();
     case 'addNote': return noteForm(null, selDay);
     case 'quickAdd': return quickSheet();
-    case 'more': return moreSheet();
     case 'bkLater': S.set.backupSnooze = today(); save(); return render();
     case 'bio': return bioUnlock();
     case 'bioOn': return bioSetup();
     case 'bioOff': delete lockData.bio; try { localStorage.setItem(LOCKK, JSON.stringify(lockData)); } catch (e) {} render(); return toast('Empreinte désactivée');
     case 'addMemo': return memoForm();
     case 'goToday': selDay = today(); month = new Date(pd(selDay).getFullYear(), pd(selDay).getMonth(), 1); return render();
-    case 'exp': return exportAll();
+    case 'shNo': return clearShared().then(() => { location.replace('#'); render(); });
+    case 'shOk': { const files = shared.slice(), cid = shareCid, day = val('shD') || today(); el.disabled = true; return addPhotos(cid, files, day > today() ? today() : day).then(async bad => {
+      await clearShared(); if (bad.length === files.length) { shared = bad; return render(); }
+      location.replace('#culture-' + cid); }); }
+    case 'fakeUpd': updReady = 'test'; location.hash = ''; return;
+    case 'updGo': return applyUpdate();
+    case 'lockSee': return lockScreen(true, 'voir');
+    case 'uiReset': { const u = snap('Ton look est remis'), pad = ui('pad'); delete S.set.ui; delete S.set.fs; setUi('pad', pad); applyUi(); render(); return toast('Look d\'origine remis', u); }
+    case 'exp': return backupSheet();
     case 'imp': filePick = true; picking = true; IMP.value = ''; return IMP.click();
     case 'ics': return exportIcs();
     case 'chCode': return lockScreen(true);
@@ -1794,6 +2066,12 @@ $('#veil').addEventListener('click', () => closeSheet());
 document.addEventListener('change', e => {
   const id = e.target.id;
   if (e.target.dataset.qphoto && e.target.files.length) { const cid = val('qpC'), day = val('qpD') || today(), files = [...e.target.files]; closeSheet(); addPhotos(cid, files, day > today() ? today() : day); e.target.value = ''; return; }
+  const D = e.target.dataset;
+  if (D.fond && e.target.files.length) { setFond(D.fond, e.target.files[0]); return; }
+  if (D.uir) { setUi(D.uir, num(e.target.value)); return; }
+  if (D.col) { setUi('cols', { ...(ui('cols') || {}), [D.col]: e.target.value }); applyUi(); return render(); }
+  if (D.tabcol) { setUi('tabs', { ...(ui('tabs') || {}), [D.tabcol]: e.target.value }); return render(); }
+  if (id === 'fakeShare' && e.target.files.length) { shared = [...e.target.files]; location.hash = 'partage'; return; }
   if (id === 'sWater') { S.set.water = num(e.target.value); save(); toast('Enregistré'); }
   if (id === 'sLock') { S.set.lockMin = num(e.target.value); save(); toast('Enregistré'); }
   if (id === 'sFs') { S.set.fs = num(e.target.value) || 1; save(); render(); }
@@ -1802,6 +2080,7 @@ document.addEventListener('change', e => {
   if (id === 'sSeedMin') { S.set.seedMin = Math.max(1, num(e.target.value) || 9); S.set.seedArmed = seedTotal() > S.set.seedMin ? 1 : S.set.seedArmed; save(); render(); toast('Enregistré'); }
   if (id === 'icsH') { S.set.icsH = e.target.value || '18:00'; save(); }
 });
+document.addEventListener('input', e => { const D = e.target.dataset; if (!D || !D.uir) return; S.set.ui = { ...(S.set.ui || {}), [D.uir]: num(e.target.value) }; $('#v-' + D.uir).textContent = e.target.value + D.u; applyUi(); });
 addEventListener('hashchange', () => { if (sheetOpen) { sheetOpen = false; $('#sheet').classList.remove('on'); $('#veil').classList.remove('on'); } scrollTo(0, 0); render(); });
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; render(); });
 // au retour du sélecteur de fichiers (Android), ne pas redessiner : ça remplacerait le champ fichier avant qu'il reçoive le fichier choisi
@@ -1814,16 +2093,42 @@ if (!S.set.since) { S.set.since = today(); save(); }
 const IMP = document.createElement('input'); IMP.type = 'file'; IMP.hidden = true; document.body.appendChild(IMP);
 IMP.addEventListener('change', async () => {
   const file = IMP.files && IMP.files[0]; if (!file) return;
-  let t = '';
-  try { t = await file.text(); } catch (e) { return alert('Impossible de lire le fichier « ' + file.name + ' » : ' + e.message); }
-  restoreText(t, file.name);
+  try {
+    if (await isSealed(file)) return askPw(file);
+    restoreText(await file.text(), file.name);
+  } catch (e) { say('Fichier illisible', `Impossible de lire « ${file.name} » : ${e.message}`); }
 });
-async function restoreText(t, nm) {
-  let d;
-  try { d = JSON.parse(t); } catch (e) { return alert('Ce fichier n\'est pas une copie Sticky (' + (nm || 'sans nom') + ').\nDébut du fichier : ' + String(t).slice(0, 80)); }
-  if (!d || !Array.isArray(d.cultures)) return alert('Ce fichier ne contient pas de données Sticky (' + (nm || 'sans nom') + ').');
-  if (!confirm('Remplacer toutes les données de l\'appli par cette copie ?\n' + d.cultures.length + ' culture(s), ' + (d.seeds || []).length + ' sachet(s) de graines, ' + (d.ferts || []).length + ' engrais.')) return;
-  try { await importAll(d); location.hash = ''; render(); alert('Copie restaurée.'); } catch (e) { alert('La restauration a échoué : ' + e.message); }
+// message simple dans une feuille
+function say(title, txt) {
+  openSheet(`<h2>${esc(title)}</h2><p style="white-space:pre-line;overflow-wrap:anywhere">${esc(txt)}</p><div class="btns">${closeBtn}</div>`, () => { $('#cancel').onclick = () => closeSheet(); });
+}
+function askPw(file) {
+  openSheet(`<h2>Copie protégée</h2>${field('Mot de passe de cette copie', '<input type="password" id="rpw" autocomplete="off">')}<p class="small" id="rpMsg" role="status" style="color:var(--red)"></p>
+    <div class="btns"><button class="btn main" id="rpGo" style="flex:1">Ouvrir</button><button class="btn" id="cancel" style="flex:1">Annuler</button></div>`, () => {
+    $('#cancel').onclick = () => closeSheet();
+    $('#rpGo').onclick = async e => {
+      e.stopPropagation(); const b = $('#rpGo'), pw = $('#rpw').value; b.disabled = true; $('#rpMsg').textContent = '';
+      let t; try { t = await openSealed(file, pw); } catch (err) { if ($('#rpMsg')) { $('#rpMsg').textContent = 'Mauvais mot de passe, ou fichier abîmé.'; b.disabled = false; } return; }
+      if (sheetOpen && $('#rpGo') === b) restoreText(t, file.name);
+    };
+  });
+}
+function restoreText(t, nm) {
+  let d; nm = nm || 'sans nom';
+  try { d = JSON.parse(t); } catch (e) { return say('Ce n\'est pas une copie Sticky', `Fichier : ${nm}\nDébut du fichier : ${String(t).slice(0, 80)}`); }
+  if (!d || !Array.isArray(d.cultures)) return say('Ce n\'est pas une copie Sticky', `« ${nm} » ne contient pas de données Sticky.`);
+  const r = readBackup(d);
+  openSheet(`<h2>Restaurer cette copie ?</h2><div class="card"><p>${plur(d.cultures.length, 'culture')}</p><p>${plur((d.seeds || []).length, 'sachet')} de graines</p><p>${(d.ferts || []).length} engrais</p><p>${r.list ? plur(r.list.length, 'photo') : 'Pas de photos dans ce fichier : les tiennes restent'}</p></div>
+    ${r.bad ? `<p style="color:var(--red);margin-top:12px">${plur(r.bad, 'photo')} de cette copie ${r.bad > 1 ? 'sont illisibles et ne seront pas restaurées' : 'est illisible et ne sera pas restaurée'}.</p>` : ''}
+    <p class="small mute" style="margin-top:12px">Elle remplace tout ce qu'il y a dans l'appli. Si quelque chose rate, tes données actuelles restent.</p>
+    <div class="btns"><button class="btn main" id="rsGo" style="flex:1">Restaurer</button><button class="btn" id="cancel" style="flex:1">Annuler</button></div>`, () => {
+    $('#cancel').onclick = () => closeSheet();
+    $('#rsGo').onclick = async e => {
+      e.stopPropagation(); $('#rsGo').disabled = true;
+      try { await importAll(r); } catch (err) { return say('Restauration ratée', 'Rien n\'a changé dans l\'appli.\nRaison : ' + (err && err.message || err)); }
+      goAfterSheet(''); render(); toast('Copie restaurée');
+    };
+  });
 }
 if (IMPORT_LINK) (async () => {
   try {
@@ -1831,10 +2136,25 @@ if (IMPORT_LINK) (async () => {
     const bytes = Uint8Array.from(bin, ch => ch.charCodeAt(0));
     const t = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
     restoreText(t, 'lien');
-  } catch (e) { alert('Le lien de restauration est abîmé : ' + e.message); }
+  } catch (e) { say('Lien de restauration abîmé', e.message); }
 })();
+applyUi();
 render();
 lockIfNeeded();
 loadPhotos();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+loadFonds();
+loadShared();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+  const seen = () => {
+    const w = reg.waiting; if (!w || !navigator.serviceWorker.controller) return;
+    // cette page est peut-être déjà la nouvelle version (passage depuis la 0.91) : alors pas de bandeau
+    const ch = new MessageChannel();
+    ch.port1.onmessage = e => { if (e.data === 'sticky-' + APP_V) w.postMessage('activer'); else { updReady = w; if (!route()) render(); } };
+    w.postMessage('version', [ch.port2]);
+  };
+  const watch = w => w && w.addEventListener('statechange', () => { if (w.state === 'installed') seen(); });
+  seen(); watch(reg.installing); reg.addEventListener('updatefound', () => watch(reg.installing));
+  let asked = Date.now();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - asked > 36e5) { asked = Date.now(); reg.update().catch(() => {}); } });
+}).catch(() => {});
 }
