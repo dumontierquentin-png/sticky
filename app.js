@@ -4,7 +4,7 @@ const IMPORT_LINK = (location.hash || '').startsWith('#import=') ? location.hash
 if (IMPORT_LINK) history.replaceState(null, '', location.pathname + location.search);
 // ---------- Données (stockées sur le téléphone) ----------
 const KEY = 'mes-cultures-v1';
-const APP_V = '0.95'; // 0.9 = 1re version en ligne, puis 0.91, 0.92… jusqu'à 1.0
+const APP_V = '0.96'; // 0.9 = 1re version en ligne, puis 0.91, 0.92… jusqu'à 1.0
 const blank = () => ({ cultures: [], seeds: [], ferts: [], notes: [], memos: [], done: {}, set: { dur: 90, flo: 60, floLen: 60, water: 3 } });
 let S = load();
 function load() {
@@ -84,10 +84,11 @@ const LABEL = { cure: 'Ouvrir le bocal', start: 'Début', end: 'Fin prévue', fl
 function eventsFor(c) {
   const ev = [];
   if (!c.start) return ev;
-  const end = c.end || c.start;
+  // récoltée plus tôt que prévu : le planning s'arrête au jour de la récolte
+  const end = cut(c) && c.harvest.d && c.harvest.d < c.end ? c.harvest.d : c.end || c.start;
   ev.push({ t: 'start', d: c.start, c });
   if (c.flo) ev.push({ t: 'flo', d: c.flo, c });
-  if (c.end) ev.push({ t: 'end', d: c.end, c });
+  if (c.end) ev.push({ t: 'end', d: end, c });
   const waterDays = [];
   // rythme d'arrosage : celui du départ, puis les changements faits en cours de route (chacun à partir de sa date)
   const plan = waterPlan(c);
@@ -119,7 +120,7 @@ function eventsFor(c) {
       }
     }
   }
-  return ev;
+  return cut(c) ? ev.filter(e => !(e.t === 'water' || e.t === 'fert') || e.d < c.harvest.d || S.done[keyOf(e)]) : ev;
 }
 const waterPlan = c => [{ from: c.start, every: +c.water || 0 }].concat((c.waterChanges || []).filter(w => w.from > c.start).sort((a, b) => a.from.localeCompare(b.from)).map(w => ({ from: w.from, every: +w.every || 0 })));
 const waterNow = c => { const p = waterPlan(c); return p[p.length - 1].every; };
@@ -253,7 +254,7 @@ function taskState(es) {
 function lateDays(ev) {
   const t = today(), out = [];
   for (let i = 7; i >= 1; i--) {
-    const d = addD(t, -i), es = (ev[d] || []);
+    const d = addD(t, -i), es = (ev[d] || []).filter(e => !((e.t === 'water' || e.t === 'fert') && cut(e.c))); // récoltée : plus rien à rattraper
     const bad = taskState(es).filter(x => !x.ok).map(x => x.e);
     if (!bad.length) continue;
     const keep = es.filter(e => bad.includes(e) || (e.t === 'fert' && bad.some(b => b.t === 'water' && b.c === e.c)));
@@ -261,7 +262,7 @@ function lateDays(ev) {
   }
   return out;
 }
-const runningC = () => { const t = today(); return S.cultures.filter(c => c.start <= t && (!realEnd(c) || realEnd(c) >= t)).sort((a, b) => a.start.localeCompare(b.start)); };
+const runningC = () => { const t = today(); return S.cultures.filter(c => c.start <= t && (!realEnd(c) || realEnd(c) >= t) && !cut(c)).sort((a, b) => a.start.localeCompare(b.start)); };
 // rappel de copie de secours : au bout de 30 jours sans copie
 function backupDue() {
   if (!S.cultures.length) return null;
@@ -270,17 +271,25 @@ function backupDue() {
   return { n, never: !S.set.lastBackup };
 }
 
+function ripeCard(c) {
+  const n = diff(c.end, today());
+  return `<div class="card ripe"><b style="font-size:18px;color:var(--green)">Récolte prévue${n ? '' : ' aujourd\'hui'}</b>
+    <p style="margin-top:4px"><b>${esc(c.name)}</b> <span class="mute">· jour ${diff(c.start, today()) + 1}</span></p>
+    <p class="small mute">${n ? `Prévue le ${fmt(c.end, { weekday: 'long', day: 'numeric', month: 'long' })}, il y a ${n} jour${n > 1 ? 's' : ''}.` : 'Tu récoltes, ou tu lui laisses encore un peu de temps ?'}</p>
+    <div class="btns" style="margin-top:12px"><button class="btn main" data-harv="${esc(c.id)}" style="flex:1">Noter la récolte</button><button class="btn" data-ext="${esc(c.id)}" style="flex:1">Prolonger</button></div></div>`;
+}
 function vHome() {
   const t = today(), ev = byDay(allEvents());
   const sortE = a => a.slice().sort((x, y) => ORDER[x.t] - ORDER[y.t]);
-  const todayE = sortE(ev[t] || []);
-  const run = S.cultures.filter(c => c.start <= t && (!realEnd(c) || realEnd(c) >= t)).sort((a, b) => a.start.localeCompare(b.start));
+  const todayE = sortE((ev[t] || []).filter(e => e.t !== 'end')); // la fin a sa propre carte
+  const run = S.cultures.filter(c => c.start <= t && (!realEnd(c) || realEnd(c) >= t) && !cut(c)).sort((a, b) => a.start.localeCompare(b.start));
+  const ripe = run.filter(due);
   // une tâche = une case à cocher de « Aujourd'hui » : arrosage + ses engrais comptent pour 1, un bocal est fait quand toutes ses ouvertures sont faites
   const tasks = taskState(todayE).map(x => x.ok);
   const nTodo = tasks.length, nDone = tasks.filter(Boolean).length;
   const late = lateDays(ev).filter(([d]) => !lateHidden(d)), nLate = late.reduce((a, [, es]) => a + taskState(es).filter(x => !x.ok).length, 0);
   const bk = backupDue();
-  const left = nTodo - nDone + nLate; // ce qui reste à cocher, retards compris
+  const left = nTodo - nDone + nLate + ripe.length; // ce qui reste à cocher, retards compris
   const title = left ? `${left} chose${left > 1 ? 's' : ''} à faire` : nTodo ? 'Tout est fait' : 'Rien à faire aujourd\'hui';
   return `
   <header class="hhead">
@@ -289,6 +298,7 @@ function vHome() {
     ${nTodo && nDone && left ? `<p class="mute small">${nDone} sur ${nTodo} déjà faite${nDone > 1 ? 's' : ''} aujourd'hui</p>` : ''}
   </header>
   ${updateBanner()}
+  ${ripe.map(ripeCard).join('')}
   ${late.length ? `<h2 style="color:var(--red)">En retard <span class="small" style="font-weight:400">· ${nLate} tâche${nLate > 1 ? 's' : ''}</span></h2><div class="list">${late.map(([d, es]) => `<div class="card late">${xBtn(d, 'Enlever ce retard')}<p class="small" style="font-weight:600;text-transform:capitalize;margin-bottom:2px;color:var(--red)">${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}</p>${dayRows(es)}</div>`).join('')}</div>` : ''}
   ${todayE.length ? `${late.length ? '<h2>Aujourd\'hui</h2>' : ''}<div class="card"${late.length ? '' : ' style="margin-top:14px"'}>${dayRows(todayE)}</div>` : late.length ? '' : S.cultures.length ? '' : '<div class="card" style="margin-top:14px"><p class="mute">Crée ta première culture pour remplir l\'agenda.</p><div class="btns" style="margin-top:10px"><button class="btn main" id="addCult">Nouvelle culture</button></div></div>'}
   ${S.cultures.length ? `<div class="quick"><button class="btn main" data-qphoto-open="">${ICO.cam} Photo</button><button class="btn" id="quickAdd">+ Ajouter</button></div>` : ''}
@@ -502,7 +512,8 @@ function vCultures() {
     const fp = c.flo ? Math.min(100, Math.max(0, diff(c.start, c.flo) / total * 100)) : null;
     let st;
     if (day < 0) st = `Commence dans ${-day} j`;
-    else if (c.end && t > c.end) st = 'Terminée';
+    else if (cut(c) && realEnd(c) <= t) st = 'Récoltée';
+    else if (due(c)) st = `Jour ${day + 1} · à récolter`;
     else if (c.flo && t < c.flo) st = `Jour ${day + 1} · floraison dans ${diff(t, c.flo)} j`;
     else if (c.flo) st = `Jour ${day + 1} · floraison semaine ${Math.floor(diff(c.flo, t) / 7) + 1}`;
     else st = `Jour ${day + 1}`;
@@ -512,7 +523,7 @@ function vCultures() {
       <div class="row"><b class="grow" style="font-size:20px">${esc(c.name)}</b>${hw(c) || (waterNow(c) ? `<span class="pill">Arrosage ${esc(waterNow(c))} j</span>` : '')}</div>
       ${names.length ? `<p class="small"><b>${seedCount(c)} graine${seedCount(c) > 1 ? 's' : ''}</b> <span class="mute">· ${names.join(', ')}</span></p>` : ''}
       <div class="bar"><i style="width:${pct}%"></i>${fp !== null ? `<u style="left:${fp}%"></u>` : ''}</div>
-      <div class="row small"><span class="grow">${st}</span><span class="mute">${fmt(c.start, { day: 'numeric', month: 'short' })} → ${c.end ? fmt(c.end, { day: 'numeric', month: 'short' }) : '?'}</span></div>
+      <div class="row small"><span class="grow">${st}</span><span class="mute">${fmt(c.start, { day: 'numeric', month: 'short' })} → ${c.end ? fmt(cut(c) ? realEnd(c) : c.end, { day: 'numeric', month: 'short' }) : '?'}</span></div>
     </a>`;
   }).join('')}</div>` : `<div class="empty">Aucune culture pour l'instant.<br>Appuie sur + pour en créer une.</div>`}
   <button class="fab" id="addCult" aria-label="Nouvelle culture">+</button>`;
@@ -525,6 +536,40 @@ function floDaysOf(c) {
   if (cnt) return { days: Math.round(sum / cnt), from: 'graines', cnt };
   if (c.flo && c.end && c.end > c.flo) return { days: diff(c.flo, c.end), from: 'actuelle' };
   return { days: null };
+}
+// prolonger : on choisit la nouvelle date de récolte, les arrosages vont jusque-là et la floraison ne bouge pas
+function extSheet(c) {
+  const t = today(), base = c.end > t ? c.end : t, dow = pd(t).getDay();
+  const near = n => addD(t, ((n - dow + 7) % 7) || 7); // prochain samedi ou dimanche
+  const pick = [near(6), near(0), addD(base, 7)].filter((d, i, a) => d > t && d !== c.end && a.indexOf(d) === i).sort();
+  const draw = () => {
+    const d = val('xDate');
+    const add = d >= t && d ? eventsFor({ ...c, end: d }).filter(e => e.t === 'water' && e.d > c.end).map(e => fmt(e.d, { day: 'numeric', month: 'short' })) : [];
+    $('#xInfo').innerHTML = !d ? '' : d < t ? '<span style="color:var(--red)">Cette date est déjà passée.</span>'
+      : `Récolte : <b style="color:var(--green)">${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}</b> <span class="mute">(avant : ${fmt(c.end, { day: 'numeric', month: 'short' })})</span><br>
+        Durée totale : <b>${diff(c.start, d)} j</b><br>Arrosages ajoutés : <b>${add.length ? add.join(', ') : 'aucun'}</b>`;
+    $('#sheetIn').querySelectorAll('[data-xd]').forEach(b => b.classList.toggle('main', b.dataset.xd === d));
+  };
+  openSheet(`<h2>Prolonger la culture</h2><p class="mute small" style="margin-bottom:12px">${esc(c.name)}</p>
+    <div class="btns" style="margin:0 0 12px">${pick.map(d => `<button type="button" class="btn" data-xd="${d}" style="flex:1;padding:0 8px;text-transform:capitalize">${fmt(d)}</button>`).join('')}</div>
+    ${field('Nouvelle date de récolte', `<input type="date" id="xDate" value="${esc(pick[0])}" min="${t}">`)}
+    <div class="card small" id="xInfo"></div>
+    <p class="hint" style="margin-top:10px">Ce jour-là, Sticky te redemandera de noter la récolte.</p>
+    <div class="btns"><button class="btn main" id="xSave">Prolonger</button><button class="btn" id="cancel">Annuler</button></div>`, () => {
+    draw();
+    $('#xDate').oninput = $('#xDate').onchange = draw;
+    $('#sheetIn').querySelectorAll('[data-xd]').forEach(b => b.onclick = e => { e.stopPropagation(); $('#xDate').value = b.dataset.xd; draw(); });
+    $('#cancel').onclick = () => closeSheet();
+    $('#xSave').onclick = () => {
+      const d = val('xDate');
+      if (!d) return toast('Choisis une date');
+      if (d < t) return toast('Cette date est déjà passée');
+      if (c.flo && d <= c.flo) return toast('La récolte doit être après le début de floraison');
+      const u = snap('Date remise comme avant');
+      c.end = d; c.ext = 1; // date choisie à la main : la moyenne des graines ne l'écrase plus
+      save(); closeSheet(); render(); toast(`Récolte le ${fmt(d, { day: 'numeric', month: 'short' })}`, u);
+    };
+  });
 }
 // changer le début de floraison : la fin se recalcule toute seule
 function floSheet(c) {
@@ -555,7 +600,7 @@ function floSheet(c) {
       if (f < c.start) return toast('Avant le début de la culture');
       if (k.days === null) return toast('Aucune durée de floraison connue : mets-la dans Graines');
       const u = snap('Dates remises comme avant');
-      c.flo = f; c.end = addD(f, k.days);
+      c.flo = f; c.end = addD(f, k.days); delete c.ext;
       save(); closeSheet(); render(); toast(`Floraison le ${fmt(f, { day: 'numeric', month: 'short' })} · fin le ${fmt(c.end, { day: 'numeric', month: 'short' })}`, u);
     };
   });
@@ -590,7 +635,7 @@ function vCultureOne(id) {
     <p class="mute small">${left === null ? 'Pas de date de fin' : fin ? 'Culture terminée le ' + fmt(realEnd(c), { day: 'numeric', month: 'long', year: 'numeric' }) : left > 0 ? `Récolte prévue dans ${left} j` : left === 0 ? 'Récolte prévue aujourd\'hui' : `Récolte en retard de ${-left} j`}</p>
     ${tot ? `<div class="prog" style="margin-top:14px"><i style="width:${pct}%;background:${col}"></i>${fp !== null ? `<s style="left:${fp}%"></s>` : ''}</div>
     <div class="row small mute"><span class="grow">${fmt(c.start, { day: 'numeric', month: 'short' })}</span>${c.flo ? `<span class="grow" style="text-align:center;color:var(--violet)">Flo ${fmt(c.flo, { day: 'numeric', month: 'short' })}</span>` : ''}<span>${fmt(c.end, { day: 'numeric', month: 'short' })}</span></div>` : ''}
-    ${!locked(c) && !fin ? `<button class="btn floBtn" data-flo="${esc(c.id)}">${c.flo && c.flo <= t ? 'Corriger le début de floraison' : 'Changer le début de floraison'}</button>` : ''}
+    ${!locked(c) && !fin ? `<button class="btn floBtn" data-flo="${esc(c.id)}">${c.flo && c.flo <= t ? 'Corriger le début de floraison' : 'Changer le début de floraison'}</button>${c.flo && c.flo <= t && c.end ? `<button class="btn floBtn" data-ext="${esc(c.id)}">Prolonger la culture</button>` : ''}` : ''}
   </div>
   <div class="btns" style="margin-top:14px">${locked(c) ? `<button class="btn main" data-share="${esc(c.id)}" style="flex:1">Partager</button><button class="btn" data-redo="${esc(c.id)}" style="flex:1">Refaire</button>` : `<button class="btn main" data-cult="${esc(c.id)}" style="flex:1">Modifier</button>`}<a class="btn" href="#journal-${esc(c.id)}" style="flex:1">Journal</a>${c.start <= t ? `<button class="btn" data-harv="${esc(c.id)}" style="flex:1">Récolte</button>` : ''}</div>
   <div class="stats3" style="margin-top:14px">
@@ -601,7 +646,7 @@ function vCultureOne(id) {
   ${Object.keys(vars).length ? `<div class="card">${Object.entries(vars).map(([nm, n]) => { const pp = c.harvest && c.harvest.per ? (c.seeds || []).filter(r => seedName(r.id) === nm).reduce((a, r) => a + num(c.harvest.per[r.id]), 0) : 0;
     return `<div class="row" style="padding:5px 0"><span class="grow">${withType(nm)}</span>${pp ? `<span class="small" style="color:var(--green);margin-inline-end:10px">${nf(pp)} ${esc(c.harvest.unit || '')}</span>` : ''}<b>×${n}</b></div>`; }).join('')}</div>` : '<p class="mute">Aucune graine.</p>'}
   ${!fin ? `<h2>À venir</h2>${days.length ? `<div class="list">${days.map(d => `<div class="card"><p style="font-weight:600;text-transform:capitalize;margin-bottom:4px">${d === t ? 'Aujourd\'hui' : fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}</p>${dayRows(ev[d])}</div>`).join('')}</div>` : '<p class="mute">Rien dans les 7 prochains jours.</p>'}` : ''}
-  ${ferts.length ? `<h2>Engrais</h2><div class="card small">${ferts.map(f => `<div style="padding:4px 0"><b>${esc(f.name)}</b> <span class="mute">${(f.rules || []).map(r => `${r.phase === 'flo' ? 'flo' : 'croiss.'} sem. ${esc(r.weeks)} · ${esc(r.dose)} ${esc(doseU(f))}${num(r.n) > 1 ? ' · 1 arrosage sur ' + esc(r.n) : ''}`).join(' ; ')}</span></div>`).join('')}</div>` : ''}
+  ${ferts.length ? `<h2>Engrais</h2><div class="card small">${ferts.map(f => `<button data-fview="${esc(f.id)}" style="display:block;width:100%;text-align:start;padding:7px 0"><b>${esc(f.name)}</b><br><span class="mute">${fertLine(f)}</span></button>`).join('')}</div>` : ''}
   ${jars.length ? `<h2>Curing</h2><a class="card small" href="#curing" style="display:block;text-decoration:none;color:inherit">${jars.map(([sid, j]) => `<div class="row" style="padding:3px 0"><span class="grow">${esc(seedName(sid))}</span><span class="mute">${jarState(j)}${j.start ? ' · ' + opensTot(j) + ' ouverture' + (opensTot(j) > 1 ? 's' : '') : ''}</span></div>`).join('')}</a>` : ''}
   ${ph.length ? `<div class="row" style="margin:28px 0 12px"><h2 class="grow" style="margin:0">Photos <span class="mute small" style="font-weight:400">· ${ph.length}</span></h2><a class="pill" href="#journal-${esc(c.id)}" style="text-decoration:none">Tout voir</a></div>${thumbs(ph.slice(0, 6))}` : ''}
   ${c.notes ? `<h2>Notes</h2><div class="card">${esc(c.notes)}</div>` : ''}
@@ -660,24 +705,43 @@ function wrap(g, txt, x, y, maxW, lh, maxL) {
   g.fillText(line, x, y); return y + lh;
 }
 
+const everyTxt = n => +n > 1 ? '1 arrosage sur ' + (+n) : 'chaque arrosage';
+// résumé d'un engrais en une ligne ; toutes les règles restent enregistrées et visibles dans sa fiche
+function fertLine(f) {
+  const rs = (f.rules || []).filter(r => parseWeeks(r.weeks).length).map(r => ({ ...r, w: parseWeeks(r.weeks) })).sort((a, b) => (a.phase === 'flo') - (b.phase === 'flo') || a.w[0] - b.w[0]);
+  if (!rs.length) return 'Pas mis automatiquement dans l\'agenda';
+  const ph = (p, l) => { const w = [...new Set(rs.filter(r => (r.phase === 'flo') === p).flatMap(r => r.w))].sort((a, b) => a - b); return w.length ? `${l} ${weeksTxt(w)}` : ''; };
+  const ds = rs.map(r => num(r.dose)), up = ds.every((d, i) => !i || d >= ds[i - 1]), dn = ds.every((d, i) => !i || d <= ds[i - 1]), a = ds[0], z = ds[ds.length - 1];
+  const dose = ds.some(d => !d) ? 'dose ?' : (a === z && up ? nf(a) : up || dn ? `${nf(a)} → ${nf(z)}` : `${nf(Math.min(...ds))} à ${nf(Math.max(...ds))}`) + ' ' + doseU(f);
+  const ns = [...new Set(rs.map(r => Math.max(1, +r.n || 1)))];
+  return esc([ph(false, 'Croiss.'), ph(true, 'Flo')].filter(Boolean).join(', ') + ' · ' + dose + ' · ' + (ns.length > 1 ? 'rythme variable' : ns[0] > 1 ? '1 sur ' + ns[0] : 'à chaque fois'));
+}
+function fertView(f) {
+  const only = (f.only || []).map(id => S.cultures.find(c => c.id === id)).filter(Boolean).map(c => esc(c.name));
+  const block = (p, l) => { const rs = (f.rules || []).filter(r => (r.phase === 'flo') === p).map(r => ({ ...r, w: parseWeeks(r.weeks) })).sort((a, b) => (a.w[0] || 0) - (b.w[0] || 0));
+    return rs.length ? `<h2>${l}</h2><div class="card">${rs.map(r => `<div class="row" style="padding:6px 0"><span class="grow">Sem. ${esc(weeksTxt(r.w))}<br><span class="small mute">${everyTxt(r.n)}</span></span><b>${num(r.dose) ? esc(nf(num(r.dose)) + ' ' + doseU(f)) : 'dose ?'}</b></div>`).join('')}</div>` : ''; };
+  openSheet(`<h2>${esc(f.name)}</h2><p class="mute small">${only.length ? 'Pour : ' + only.join(', ') : 'Pour toutes les cultures'}</p>
+    ${block(false, 'Croissance') + block(true, 'Floraison') || '<p class="mute" style="margin-top:12px">Pas mis automatiquement dans l\'agenda.</p>'}
+    <div class="btns"><button class="btn main" id="fvEdit">Modifier</button><button class="btn" id="cancel">Fermer</button></div>`, () => {
+    $('#cancel').onclick = () => closeSheet(); $('#fvEdit').onclick = () => closeAnd(() => fertForm(f));
+  });
+}
 function stockList(kind) {
   const arr = kind === 'seed' ? byAge() : S.ferts;
   if (!arr.length) return `<div class="empty">Rien en stock pour l'instant.<br>Appuie sur + pour ajouter ${kind === 'seed' ? 'des graines' : 'un engrais'}.</div>`;
   return `<div class="list">${arr.map(x => {
     let sub = '';
     if (kind === 'seed') sub = [x.variety, x.type, num(x.year) ? 'achat ' + num(x.year) : '', num(x.floDays) ? 'floraison ' + num(x.floDays) + ' j' : 'floraison : durée non renseignée', x.notes].filter(Boolean).map(esc).join(' · ');
-    else {
-      sub = (x.rules || []).length ? x.rules.map(r => `${r.phase === 'flo' ? 'Floraison' : 'Croissance'} sem. ${esc(weeksTxt(parseWeeks(r.weeks)))} : ${num(r.dose) ? esc(nf(num(r.dose))) + ' ' + esc(doseU(x)) : 'dose ?'}, ${+r.n > 1 ? '1 arrosage sur ' + esc(r.n) : 'chaque arrosage'}`).join('<br>') : 'Pas mis automatiquement dans l\'agenda';
-    }
+    else sub = fertLine(x);
     const low = num(x.qty) <= 0;
     return `<div class="card"><div class="row">
-      <button class="grow" data-edit="${kind}:${esc(x.id)}" style="text-align:start"><b style="font-size:18px">${esc(x.name)}</b><br><span class="mute small">${sub}</span></button>
+      <button class="grow" ${kind === 'fert' ? `data-fview="${esc(x.id)}"` : `data-edit="${kind}:${esc(x.id)}"`} style="text-align:start"><b style="font-size:18px">${esc(x.name)}</b><br><span class="mute small">${sub}</span></button>
       ${kind === 'fert' ? '' : `<div class="qty"><button data-q="${kind}:${esc(x.id)}:-1" aria-label="Moins">−</button><b style="${low ? 'color:var(--red)' : ''}">${esc(x.qty)}<br><span class="mute" style="font-size:12px;font-weight:400">${esc(x.unit || (kind === 'seed' ? 'graines' : ''))}</span></b><button data-q="${kind}:${esc(x.id)}:1" aria-label="Plus">+</button></div>`}
     </div></div>`;
   }).join('')}</div>`;
 }
 const vGraines = () => `${top('Graines')}${seedBanner()}<p class="mute small" style="margin-bottom:14px">Total : <b style="color:var(--ink)">${seedTotal()} graines</b>, toutes variétés. Alerte quand il repasse sous ${seedLimit()} (réglable).</p>${stockList('seed')}<button class="fab" id="addSeed" aria-label="Ajouter des graines">+</button>`;
-const vEngrais = () => `${top('Engrais')}<p class="mute small" style="margin-bottom:14px">Tes engrais et leurs règles. Chaque règle place l'engrais et sa dose dans les arrosages de l'agenda, tout seul.</p>${stockList('fert')}<button class="fab" id="addFert" aria-label="Ajouter un engrais">+</button>`;
+const vEngrais = () => `${top('Engrais')}<p class="mute small" style="margin-bottom:14px">Sur chaque ligne : les semaines, la dose, et 1 arrosage sur combien. Touche un engrais pour le détail semaine par semaine.</p>${stockList('fert')}<button class="fab" id="addFert" aria-label="Ajouter un engrais">+</button>`;
 
 function vReglages() {
   return `${top('Réglages')}
@@ -788,12 +852,15 @@ function vPartage() {
 
 // ---------- Durées et résultats d'une culture ----------
 const hw = c => c.harvest && num(c.harvest.total) > 0 ? `<b style="color:var(--green);font-size:20px;white-space:nowrap">${nf(num(c.harvest.total))} <span style="font-size:13px">${esc(c.harvest.unit || '')}</span></b>` : '';
-const realEnd = c => (c.harvest && c.harvest.d) || c.end || '';
+const cut = c => !!(c && c.harvest && num(c.harvest.total) > 0);
+// date prévue arrivée, récolte pas encore notée : la culture reste en cours jusqu'à la réponse
+const due = c => !cut(c) && !!c.end && c.end <= today();
+const realEnd = c => (cut(c) && c.harvest.d) || (due(c) ? today() : c.end || '');
 function durations(c) {
   const e = realEnd(c), t = today(), stop = e && e <= t ? e : t;
   const grow = c.flo ? diff(c.start, c.flo < stop ? c.flo : stop) : null;
   const flo = c.flo && stop > c.flo ? diff(c.flo, stop) : null;
-  return { grow, flo, total: diff(c.start, stop), finished: !!(e && e <= t), harvested: !!(c.harvest && num(c.harvest.total) > 0) };
+  return { grow, flo, total: diff(c.start, stop), finished: cut(c) && e <= t, harvested: !!(c.harvest && num(c.harvest.total) > 0) };
 }
 const jours = n => n === null || n === undefined ? '—' : `${n} j${n >= 14 ? ' <span class="mute">(' + (Math.round(n / 7 * 10) / 10).toString().replace('.', ',') + ' sem.)</span>' : ''}`;
 const nf = n => (Math.round(n * 10) / 10).toLocaleString('fr-CH');
@@ -804,7 +871,7 @@ const typeOfName = nm => { const s = S.seeds.find(x => (x.name + (x.variety ? ' 
 const withType = nm => { const t = typeOfName(nm); return esc(nm) + (t ? ` <span class="mute" style="font-weight:400">(${esc(t)})</span>` : ''); };
 const seedName = id => { const s = S.seeds.find(x => x.id === id); return s ? s.name + (s.variety ? ' ' + s.variety : '') : 'Graine supprimée'; };
 const cultSort = () => S.cultures.slice().sort((a, b) => (b.start || '').localeCompare(a.start || ''));
-const state = c => { const t = today(); if (c.start > t) return 'À venir'; if (realEnd(c) && realEnd(c) < t) return c.harvest && num(c.harvest.total) > 0 ? 'Récoltée' : 'Terminée'; return 'En cours'; };
+const state = c => { const t = today(); if (c.start > t) return 'À venir'; if (due(c)) return 'À récolter'; return cut(c) && realEnd(c) <= t ? 'Récoltée' : 'En cours'; };
 
 // ---------- Journal ----------
 function vJournal() {
@@ -1002,14 +1069,14 @@ function vRecolte() {
   ${list.length ? `<div class="list">${list.map(c => {
     const h = c.harvest;
     return `<a class="card" href="#recolte-${esc(c.id)}" style="display:block;text-decoration:none;color:inherit"><div class="row">
-      <div class="grow"><b style="font-size:18px">${esc(c.name)}</b><br><span class="mute small">${seedCount(c)} graine${seedCount(c) > 1 ? 's' : ''} · ${state(c)}${realEnd(c) ? ' · fin ' + fmt(realEnd(c), { day: 'numeric', month: 'short' }) : ''}</span></div>
+      <div class="grow"><b style="font-size:18px">${esc(c.name)}</b><br><span class="mute small">${seedCount(c)} graine${seedCount(c) > 1 ? 's' : ''} · ${state(c)}${realEnd(c) ? ' · fin ' + fmt(due(c) ? c.end : realEnd(c), { day: 'numeric', month: 'short' }) : ''}</span></div>
       ${h && num(h.total) > 0 ? `<b style="font-size:22px;color:var(--green)">${esc(h.total)} <span style="font-size:14px">${esc(h.unit || '')}</span></b>` : '<span class="pill">À remplir</span>'}
     </div></a>`;
   }).join('')}</div>` : `<div class="empty">Aucune culture commencée pour l'instant.</div>`}`;
 }
 
 function harvForm(c) {
-  const h = c.harvest || { d: c.end && c.end <= today() ? c.end : today(), total: '', unit: 'g', per: {}, notes: '' };
+  const h = c.harvest || { d: today(), total: '', unit: 'g', per: {}, notes: '' };
   const rows = c.seeds || [];
   const has = rows.length > 0;
   openSheet(`<h2>Récolte · ${esc(c.name)}</h2>
@@ -1340,7 +1407,7 @@ async function importAll({ rest, list, fl }) {
 }
 
 // ---------- Curing (un bocal par variété de chaque culture finie) ----------
-const finished = c => !!(c.harvest && num(c.harvest.total) > 0) || (realEnd(c) && realEnd(c) < today());
+const finished = c => cut(c) || Object.keys(c.cure || {}).length > 0;
 const jar = (c, id) => { c.cure = c.cure || {}; return c.cure[id] = c.cure[id] || { start: '', end: '', notes: '', opens: {} }; };
 const jarState = j => !j || !j.start ? 'À démarrer' : j.end && j.end <= today() ? 'Terminé' : 'En cure';
 const jarDays = j => j && j.start ? diff(j.start, j.end && j.end < today() ? j.end : today()) : 0;
@@ -1373,7 +1440,7 @@ function vRecolteOne(id) {
   const h = c.harvest, ok = h && num(h.total) > 0, u = esc((h && h.unit) || 'g'), du = durations(c), n = seedCount(c);
   if (!ok) return `${top(esc(c.name))}
     <div class="hero chero"${heroBg(c)}><span class="pill">${state(c)}</span><p style="font-size:30px;font-weight:750;margin:14px 0 4px">Pas encore de récolte</p>
-    <p class="mute small">${realEnd(c) ? 'Fin prévue le ' + fmt(realEnd(c), { day: 'numeric', month: 'long', year: 'numeric' }) : ''}</p></div>
+    <p class="mute small">${c.end ? 'Fin prévue le ' + fmt(c.end, { day: 'numeric', month: 'long', year: 'numeric' }) : ''}</p></div>
     <div class="btns" style="margin-top:14px"><button class="btn main" data-harv="${esc(c.id)}" style="flex:1">Noter la récolte</button><a class="btn" href="#culture-${esc(c.id)}" style="flex:1">Voir la culture</a></div>`;
   const tot = num(h.total);
   // par variété (tous les sachets de même nom regroupés)
@@ -1563,6 +1630,7 @@ function cultForm(c, tpl) {
         $('#cTot').textContent = tot ? `· ${tot} au total` : '';
       };
       // dates : début + croissance = début floraison ; + floraison = fin. Ce qui est saisi dans la culture fait foi.
+      let avg0; // moyenne au moment d'ouvrir
       const calc = () => {
         // moyenne de TOUTES les graines de la culture (pondérée par le nombre de graines)
         let sum = 0, cnt = 0, mn = Infinity, mx = 0; const missV = new Set();
@@ -1576,10 +1644,12 @@ function cultForm(c, tpl) {
         let floD = k.avg;
         if (floD === null && $('#cFloD')) floD = num(val('cFloD')) || null;
         if (floD === null && !$('#cFloD') && !isNew && fl && c.end && c.end > fl) floD = diff(fl, c.end); // ancienne culture sans durées
-        const end = fl && floD !== null ? addD(fl, floD) : '';
+        if (avg0 === undefined) avg0 = k.avg;
+        const kept = !isNew && c.ext && c.end && fl === c.flo && k.avg === avg0; // culture prolongée
+        const end = kept ? c.end : fl && floD !== null ? addD(fl, floD) : '';
         $('#cEnd').value = end;
         $('#cAvg').innerHTML = `<div class="row"><span class="grow">Fin prévue</span><b style="font-size:20px">${end ? fmt(end, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }) : '—'}</b></div>
-          <p class="small mute" style="margin-top:4px">${k.avg !== null ? `Floraison <b style="color:var(--ink)">${k.avg} j</b> = moyenne de ${k.miss ? 'tes' : 'tes'} ${k.cnt} graine${k.cnt > 1 ? 's' : ''}${k.miss ? ' qui ont une durée' : ''}${k.mn !== k.mx ? ` (de ${k.mn} à ${k.mx} j)` : ''}` : 'Aucune graine choisie n\'a de durée de floraison.'}${st && fl ? ` · croissance ${diff(st, fl)} j` : ''}${end && st ? ` · ${diff(st, end)} j au total` : ''}</p>
+          <p class="small mute" style="margin-top:4px">${kept ? `Date prolongée par toi · floraison ${diff(fl, end)} j` : k.avg !== null ? `Floraison <b style="color:var(--ink)">${k.avg} j</b> = moyenne de ${k.miss ? 'tes' : 'tes'} ${k.cnt} graine${k.cnt > 1 ? 's' : ''}${k.miss ? ' qui ont une durée' : ''}${k.mn !== k.mx ? ` (de ${k.mn} à ${k.mx} j)` : ''}` : 'Aucune graine choisie n\'a de durée de floraison.'}${st && fl ? ` · croissance ${diff(st, fl)} j` : ''}${end && st ? ` · ${diff(st, end)} j au total` : ''}</p>
           ${k.miss ? `<p class="small mute">${k.miss} variété${k.miss > 1 ? 's' : ''} sans durée de floraison, pas comptée${k.miss > 1 ? 's' : ''} : ajoute la durée dans Graines.</p>` : ''}
           ${k.avg === null ? `<label style="margin:10px 0 0"><span>Floraison (jours), en attendant</span><input id="cFloD" type="number" inputmode="numeric" min="0" value="${floD ?? ''}"></label>` : ''}`;
         if ($('#cFloD')) $('#cFloD').oninput = () => { const x = $('#cFloD'), pos = x.selectionStart; recalc(); const y = $('#cFloD'); if (y) { y.focus(); try { y.setSelectionRange(pos, pos); } catch (e) {} } };
@@ -1620,6 +1690,7 @@ function cultForm(c, tpl) {
             if (from <= d.start) { c.water = nw; c.waterChanges = []; }
             else { c.waterChanges = (c.waterChanges || []).filter(w => w.from < from).concat({ from, every: nw }); }
           }
+          if (d.end !== c.end) delete c.ext;
           Object.assign(c, d);
         }
         save(); closeSheet(); render(); toast('Enregistré');
@@ -2036,6 +2107,8 @@ document.addEventListener('click', e => {
   }
   if (d.shc) { const day = val('shD'); shareCid = d.shc; render(); $('#shD').value = day; return; }
   if (d.redo) { const c = S.cultures.find(x => x.id === d.redo); return c && cultForm(null, c); }
+  if (d.ext) { const c = S.cultures.find(x => x.id === d.ext); return c && extSheet(c); }
+  if (d.fview) { const f = S.ferts.find(x => x.id === d.fview); return f && fertView(f); }
   if (d.flo) { const c = S.cultures.find(x => x.id === d.flo); return c && floSheet(c); }
   if (d.ph) return photoView(d.ph);
   if (d.memo) return memoForm((S.memos || []).find(m => m.id === d.memo));
