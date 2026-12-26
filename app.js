@@ -4,7 +4,7 @@ const IMPORT_LINK = (location.hash || '').startsWith('#import=') ? location.hash
 if (IMPORT_LINK) history.replaceState(null, '', location.pathname + location.search);
 // ---------- Données (stockées sur le téléphone) ----------
 const KEY = 'mes-cultures-v1';
-const APP_V = '0.96'; // 0.9 = 1re version en ligne, puis 0.91, 0.92… jusqu'à 1.0
+const APP_V = '0.98'; // 0.9 = 1re version en ligne, puis 0.91, 0.92… jusqu'à 1.0
 const blank = () => ({ cultures: [], seeds: [], ferts: [], notes: [], memos: [], done: {}, set: { dur: 90, flo: 60, floLen: 60, water: 3 } });
 let S = load();
 function load() {
@@ -263,12 +263,15 @@ function lateDays(ev) {
   return out;
 }
 const runningC = () => { const t = today(); return S.cultures.filter(c => c.start <= t && (!realEnd(c) || realEnd(c) >= t) && !cut(c)).sort((a, b) => a.start.localeCompare(b.start)); };
-// rappel de copie de secours : au bout de 30 jours sans copie
+// rappel de copie de secours : 30 jours sans aucune copie, ou 90 jours sans copie complète s'il y a des photos à protéger
+// S.set.lastBackup = dernière copie complète, S.set.lastLight = dernière copie légère (sans photos)
+const lastAny = () => [S.set.lastBackup, S.set.lastLight].filter(Boolean).sort().pop();
 function backupDue() {
   if (!S.cultures.length) return null;
-  const last = S.set.lastBackup || S.set.since || today(), n = diff(last, today());
-  if (n < 30 || (S.set.backupSnooze && diff(S.set.backupSnooze, today()) < 7)) return null;
-  return { n, never: !S.set.lastBackup };
+  if (S.set.backupSnooze && diff(S.set.backupSnooze, today()) < 7) return null;
+  const since = S.set.since || today(), any = lastAny(), n = diff(any || since, today()), nf = diff(S.set.lastBackup || since, today());
+  if (PH.length && nf >= 90) return { full: true, n: nf, never: !S.set.lastBackup };
+  return n >= 30 ? { n, never: !any } : null;
 }
 
 function ripeCard(c) {
@@ -303,7 +306,7 @@ function vHome() {
   ${todayE.length ? `${late.length ? '<h2>Aujourd\'hui</h2>' : ''}<div class="card"${late.length ? '' : ' style="margin-top:14px"'}>${dayRows(todayE)}</div>` : late.length ? '' : S.cultures.length ? '' : '<div class="card" style="margin-top:14px"><p class="mute">Crée ta première culture pour remplir l\'agenda.</p><div class="btns" style="margin-top:10px"><button class="btn main" id="addCult">Nouvelle culture</button></div></div>'}
   ${S.cultures.length ? `<div class="quick"><button class="btn main" data-qphoto-open="">${ICO.cam} Photo</button><button class="btn" id="quickAdd">+ Ajouter</button></div>` : ''}
   ${seedBanner()}
-  ${bk ? `<div class="card bkcard"><b>Copie de secours</b><p class="small mute" style="margin-top:2px">${bk.never ? 'Tu n\'as encore jamais fait de copie.' : `Dernière copie il y a ${bk.n} jours.`} Elle s'enregistre dans les téléchargements du téléphone, photos comprises.</p><div class="btns" style="margin-top:10px"><button class="btn main" id="exp">Faire une copie</button><button class="btn" id="bkLater">Plus tard</button></div></div>` : ''}
+  ${bk ? `<div class="card bkcard"><b>Copie de secours</b><p class="small mute" style="margin-top:2px">${bk.full ? `${bk.never ? 'Tes photos n\'ont encore jamais été copiées.' : `Dernière copie complète il y a ${bk.n} jours.`} Fais-en une avec les photos.` : `${bk.never ? 'Tu n\'as encore jamais fait de copie.' : `Dernière copie il y a ${bk.n} jours.`} La légère suffit, elle s'envoie par e-mail.`}</p><div class="btns" style="margin-top:10px"><button class="btn main" id="exp">Faire une copie</button><button class="btn" id="bkLater">Plus tard</button></div></div>` : ''}
   ${run.length ? `<h2>Mes cultures</h2><div class="runs" style="margin-top:0">${run.map(c => {
       const tot = c.end ? Math.max(1, diff(c.start, c.end)) : null, dn = diff(c.start, t) + 1;
       const inFlo = c.flo && t >= c.flo, ph = inFlo ? `Floraison · sem. ${Math.floor(diff(c.flo, t) / 7) + 1}` : `Croissance · jour ${dn}`;
@@ -752,9 +755,10 @@ function vReglages() {
     <p class="hint" style="margin:8px 0 0">Les durées de croissance et de floraison se règlent dans chaque culture : la floraison se calcule toute seule d'après les graines choisies.</p>
   </div>
   <h2>Copie de secours</h2>
-  <div class="card"><p class="small mute">Tout est enregistré dans le téléphone, nulle part ailleurs. Photos comprises. Si tu effaces les données de Chrome pour l'appli ou changes de téléphone, tout part. Fais une copie de temps en temps : elle contient aussi les photos.</p>
-    <p class="small" style="margin-top:8px">Dernière copie : <b>${S.set.lastBackup ? fmt(S.set.lastBackup, { day: 'numeric', month: 'long', year: 'numeric' }) : 'jamais'}</b> <span class="mute">· rappel sur l'accueil au bout de 30 jours</span></p>
-    <div class="btns"><button class="btn" id="exp">Enregistrer une copie</button><button class="btn" id="imp">Restaurer une copie</button></div>
+  <div class="card"><p class="small mute">Tout est enregistré dans le téléphone, nulle part ailleurs. Si tu effaces les données de Chrome pour l'appli ou changes de téléphone, tout part. Fais souvent une copie légère, et de temps en temps une complète avec les photos.</p>
+    <p class="small" style="margin-top:8px">Dernière légère : <b>${dayTxt(S.set.lastLight)}</b><br>Dernière complète : <b>${dayTxt(S.set.lastBackup)}</b></p>
+    <p class="hint" style="margin:6px 0 0">Rappel sur l'accueil après 30 jours sans copie, ou 90 jours sans copie complète si tu as des photos.</p>
+    <div class="btns"><button class="btn" id="exp">Faire une copie</button><button class="btn" id="imp">Restaurer une copie</button></div>
     <p class="hint" style="margin:8px 0 0">Version de l'appli : ${APP_V}</p></div>
   <h2>Code d'accès</h2>
   <div class="card"><p class="small mute">Une fois le code tapé, il n'est plus demandé pendant le délai choisi ci-dessous, même si tu rafraîchis ou quittes l'appli. Il ne chiffre pas les données : c'est un verrou d'écran, pas un coffre-fort.</p>
@@ -1287,9 +1291,10 @@ function vStatsOne(id) {
   <div class="btns"><a class="btn" href="#journal-${esc(c.id)}">Voir le journal et les photos</a></div>`;
 }
 
-// ---------- Copie de secours complète (avec photos) ----------
+// ---------- Copie de secours : légère (sans photos ni images de fond) ou complète ----------
 // Règle : une copie n'est notée comme faite qu'après avoir été relue en entier et comparée à ce qu'il y a dans l'appli.
 const plur = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+const dayTxt = d => d ? fmt(d, { day: 'numeric', month: 'long', year: 'numeric' }) : 'jamais';
 const toData = b => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = () => rej(f.error); f.readAsDataURL(b); });
 function fromData(u) {
   const m = /^data:([^;,]*);base64,(.+)$/.exec(u || ''); if (!m) throw new Error('image illisible');
@@ -1308,12 +1313,25 @@ async function sealBlob(blob, pw) {
   const out = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await pwKey(pw, salt, 'encrypt'), await blob.arrayBuffer());
   return new Blob([MAGIC, salt, iv, out], { type: 'application/octet-stream' });
 }
-const isSealed = async blob => await blob.slice(0, MAGIC.length).text() === MAGIC;
+// version texte (base64) pour la copie légère : elle voyage par e-mail en .txt, sans octets qu'une messagerie pourrait modifier
+const MAGIC_T = 'STICKY-PROTEGE-T\n';
+async function sealText(blob, pw) { return new Blob([MAGIC_T, (await toData(await sealBlob(blob, pw))).split(',')[1]], { type: 'text/plain' }); }
+const isSealed = async blob => [MAGIC, MAGIC_T].includes(await blob.slice(0, MAGIC.length).text());
 async function openSealed(blob, pw) {
+  if (await blob.slice(0, MAGIC_T.length).text() === MAGIC_T) blob = fromData('data:;base64,' + (await blob.slice(MAGIC_T.length).text()).replace(/\s/g, ''));
   const a = await blob.slice(MAGIC.length).arrayBuffer(), k = await pwKey(pw, a.slice(0, 16), 'decrypt');
   return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: a.slice(16, 28) }, k, a.slice(28)));
 }
-// fabrique la copie puis la relit ; renvoie le fichier et les photos qui n'ont pas pu y entrer
+// copie légère : tout sauf les photos et les images de fond. Sans les clés « photos » et « fonds », la restauration laisse celles du téléphone.
+async function makeLight(pw) {
+  const st = { ...S, set: { ...S.set, lastLight: today() } }; delete st.set.backupSnooze; delete st.photos; delete st.fonds;
+  const head = JSON.stringify(st); let blob = new Blob([head], { type: 'text/plain' });
+  if (pw) blob = await sealText(blob, pw);
+  if ((pw ? await openSealed(blob, pw) : await blob.text()) !== head) throw new Error('les données relues sont différentes');
+  // .txt : Android refuse de partager un .json depuis une appli web
+  return { light: true, blob, name: `sticky-legere-${today()}${pw ? '-protegee' : ''}.txt`, bad: 0 };
+}
+// fabrique la copie complète puis la relit ; renvoie le fichier et les photos qui n'ont pas pu y entrer
 async function makeBackup(pw) {
   const rows = await DB.all(), parts = [], sizes = {}; let bad = 0;
   const state0 = { ...S, set: { ...S.set, lastBackup: today() } }; delete state0.set.backupSnooze; delete state0.photos; delete state0.fonds;
@@ -1331,14 +1349,17 @@ async function makeBackup(pw) {
   if (JSON.stringify(rest) !== head || JSON.stringify(fb) !== fTxt) throw new Error('les données relues sont différentes');
   const ids = Object.keys(sizes);
   if (photos.length !== ids.length || photos.some(p => !p.blob || dataSize(p.blob) !== sizes[p.id])) throw new Error('les photos relues sont différentes');
-  return { blob, name: `cultures-sauvegarde-${today()}${pw ? '-protegee.sticky' : '.json'}`, total: rows.length + (bad - (rows.length - ids.length)), ok: ids.length, bad };
+  return { blob, name: `sticky-complete-${today()}${pw ? '-protegee.sticky' : '.json'}`, total: rows.length + (bad - (rows.length - ids.length)), ok: ids.length, bad };
 }
-const lastTxt = () => S.set.lastBackup ? `Ta dernière copie notée reste celle du ${fmt(S.set.lastBackup, { day: 'numeric', month: 'long', year: 'numeric' })}.` : 'Tu n\'as encore aucune copie.';
+const lastTxt = () => lastAny() ? `Ta dernière copie notée reste celle du ${dayTxt(lastAny())}.` : 'Tu n\'as encore aucune copie.';
 const closeBtn = '<button class="btn" id="cancel" style="flex:1">Fermer</button>';
 let bkRun = 0; // une fabrication abandonnée (feuille fermée) ne doit pas rouvrir ou modifier la feuille suivante
-function backupSheet() {
-  const my = ++bkRun;
-  openSheet(`<h2>Copie de secours</h2><p class="small mute">Tout part dans un seul fichier : cultures, historique, graines, engrais, notes, apparence et ${plur(PH.length, 'photo')}.</p>
+function backupSheet(full) {
+  const my = ++bkRun, due = backupDue(); if (full === undefined) full = !!(due && due.full);
+  const kind = (v, t, sub) => `<label class="card row bkkind"><input type="radio" name="bkK" value="${v}"${(v === 'full') === full ? ' checked' : ''}><span class="grow"><b>${t}</b><small>${sub}</small></span></label>`;
+  openSheet(`<h2>Copie de secours</h2>
+    ${kind('light', 'Légère', 'Cultures, historique, graines, engrais, notes. Sans les photos : toute petite, elle s\'envoie par e-mail.')}
+    ${kind('full', 'Complète', `La même chose, avec ${PH.length ? plur(PH.length, 'photo') : 'les photos'} et tes images de fond. Plus lourde : à faire de temps en temps, et pour changer de téléphone.`)}
     <label class="card row" style="margin:16px 0 14px"><input type="checkbox" id="bkP" style="width:24px;min-height:24px;height:24px;flex:none"><span class="grow" style="margin:0;color:var(--ink);font-size:16px">Protéger par un mot de passe</span></label>
     <div id="bkPw" hidden>${field('Mot de passe (8 caractères au moins)', '<input type="password" id="bk1" autocomplete="new-password">')}${field('Encore une fois', '<input type="password" id="bk2" autocomplete="new-password">')}
       <div class="card small bkcard" style="margin:0 0 14px"><b>Note-le quelque part.</b> Sans lui, personne ne pourra ouvrir cette copie. Il n'est enregistré nulle part.</div></div>
@@ -1347,42 +1368,47 @@ function backupSheet() {
     $('#cancel').onclick = () => closeSheet();
     $('#bkP').onchange = e => { $('#bkPw').hidden = !e.target.checked; };
     $('#bkGo').onclick = async () => {
-      const pw = $('#bkP').checked ? $('#bk1').value : '';
+      const pw = $('#bkP').checked ? $('#bk1').value : '', isFull = $('[name=bkK]:checked').value === 'full';
       if ($('#bkP').checked) {
         if (pw.length < 8) return void ($('#bkMsg').textContent = 'Il faut au moins 8 caractères.');
         if (pw !== $('#bk2').value) return void ($('#bkMsg').textContent = 'Les deux mots de passe ne sont pas pareils.');
       }
       $('#sheetIn').innerHTML = '<h2>Copie en cours…</h2><p class="mute">Je la fabrique, puis je la relis pour vérifier que tout y est.</p>';
       let r = null, err = null;
-      try { r = await makeBackup(pw); } catch (e) { err = e; }
+      try { r = await (isFull ? makeBackup : makeLight)(pw); } catch (e) { err = e; }
       if (my !== bkRun || !sheetOpen) return;
-      if (err) return backupFail(err);
+      if (err) return backupFail(err, isFull);
       r.bad ? backupPart(r) : backupOk(r, !!pw);
     };
   });
 }
-function backupFail(err) {
+function backupFail(err, full) {
   $('#sheetIn').innerHTML = `<h2 style="color:var(--red)">Copie ratée</h2><p>Aucun fichier n'a été enregistré. ${lastTxt()}</p><p class="mute small" style="margin-top:8px">Raison : ${esc(err.message || err)}</p>
     <div class="btns"><button class="btn main" id="bkRe" style="flex:1">Réessayer</button>${closeBtn}</div>`;
-  $('#bkRe').onclick = e => { e.stopPropagation(); backupSheet(); }; $('#cancel').onclick = () => closeSheet();
+  $('#bkRe').onclick = e => { e.stopPropagation(); backupSheet(full); }; $('#cancel').onclick = () => closeSheet();
 }
 function backupPart(r) {
   $('#sheetIn').innerHTML = `<h2 style="color:var(--red)">Copie incomplète</h2><p>${plur(r.bad, 'photo')} sur ${r.total} ${r.bad > 1 ? 'sont illisibles' : 'est illisible'}. ${lastTxt()}</p>
     <p class="mute small" style="margin-top:8px">Tu peux garder cette copie sans ${r.bad > 1 ? 'elles' : 'elle'}, mais elle ne comptera pas comme une copie complète.</p>
     <div class="btns"><button class="btn main" id="bkRe" style="flex:1 1 100%">Réessayer</button><button class="btn" id="bkAny" style="flex:1 1 100%">Enregistrer quand même</button>${closeBtn}</div>`;
-  $('#bkRe').onclick = e => { e.stopPropagation(); backupSheet(); }; $('#cancel').onclick = () => closeSheet();
-  $('#bkAny').onclick = async () => { if (await dlBlob(r.name.replace('cultures-sauvegarde', 'cultures-INCOMPLETE'), r.blob) === false) return toast('Enregistrement refusé'); closeSheet(); toast('Copie incomplète enregistrée'); };
+  $('#bkRe').onclick = e => { e.stopPropagation(); backupSheet(true); }; $('#cancel').onclick = () => closeSheet();
+  $('#bkAny').onclick = async () => { if (await dlBlob(r.name.replace('complete', 'INCOMPLETE'), r.blob) === false) return toast('Enregistrement refusé'); closeSheet(); toast('Copie incomplète enregistrée'); };
 }
 function backupOk(r, sealed) {
-  const mo = r.blob.size / 1048576;
-  $('#sheetIn').innerHTML = `<h2 style="color:var(--green)">Copie vérifiée</h2><div class="card"><p>${plur(S.cultures.length, 'culture')}</p><p>${r.ok} photo${r.ok > 1 ? 's' : ''} sur ${r.total}</p><p>${plur(Object.keys(S.done).length, 'tâche')} cochée${Object.keys(S.done).length > 1 ? 's' : ''}</p><p>${sealed ? 'Protégée par ton mot de passe' : 'Sans mot de passe'} · ${mo < 0.1 ? 'moins de 0,1' : nf(mo)} Mo</p></div>
-    <p class="small mute" style="margin-top:12px">Touche le bouton pour la ranger dans les téléchargements, sous le nom <b>${esc(r.name)}</b>.</p>
-    <div class="btns"><button class="btn main" id="bkSave" style="flex:1 1 100%">Enregistrer le fichier</button>${closeBtn}</div>`;
+  const mo = r.blob.size / 1048576, nDone = Object.keys(S.done).length;
+  const file = r.light ? new File([r.blob], r.name, { type: 'text/plain' }) : null, canSend = !!(file && navigator.canShare && navigator.canShare({ files: [file] }));
+  $('#sheetIn').innerHTML = `<h2 style="color:var(--green)">Copie ${r.light ? 'légère' : 'complète'} vérifiée</h2><div class="card"><p>${plur(S.cultures.length, 'culture')}</p><p>${r.light ? 'Sans les photos' : `${r.ok} photo${r.ok > 1 ? 's' : ''} sur ${r.total}`}</p><p>${plur(nDone, 'tâche')} cochée${nDone > 1 ? 's' : ''}</p><p>${sealed ? 'Protégée par ton mot de passe' : 'Sans mot de passe'} · ${mo < 0.1 ? 'moins de 0,1' : nf(mo)} Mo</p></div>
+    <p class="small mute" style="margin-top:12px">${canSend ? '« Envoyer » ouvre le partage du téléphone : choisis Gmail et envoie-la à toi-même.' : 'Touche le bouton pour la ranger dans les téléchargements.'} Fichier : <b>${esc(r.name)}</b></p>
+    <div class="btns">${canSend ? '<button class="btn main" id="bkSend" style="flex:1 1 100%">Envoyer</button>' : ''}<button class="btn${canSend ? '' : ' main'}" id="bkSave" style="flex:1 1 100%">Enregistrer dans le téléphone</button>${closeBtn}</div>`;
+  const noted = msg => { S.set[r.light ? 'lastLight' : 'lastBackup'] = today(); delete S.set.backupSnooze; save(); closeSheet(); render(); toast(msg); };
   $('#cancel').onclick = () => closeSheet();
+  if (canSend) $('#bkSend').onclick = async () => {
+    try { await navigator.share({ files: [file], title: r.name }); } catch (e) { return e && e.name === 'AbortError' ? null : toast('Le partage n\'a pas marché : enregistre-la dans le téléphone'); }
+    noted('Copie transmise. Vérifie qu\'elle est bien partie');
+  };
   $('#bkSave').onclick = async () => {
     if (await dlBlob(r.name, r.blob) === false) return toast('Enregistrement refusé : la copie n\'est pas faite');
-    S.set.lastBackup = today(); delete S.set.backupSnooze; save();
-    closeSheet(); render(); toast('Copie envoyée dans les téléchargements');
+    noted('Copie envoyée dans les téléchargements');
   };
 }
 // restauration : tout est décodé AVANT de toucher à quoi que ce soit, et l'état actuel revient si l'écriture rate
@@ -2208,10 +2234,11 @@ function restoreText(t, nm) {
   let d; nm = nm || 'sans nom';
   try { d = JSON.parse(t); } catch (e) { return say('Ce n\'est pas une copie Sticky', `Fichier : ${nm}\nDébut du fichier : ${String(t).slice(0, 80)}`); }
   if (!d || !Array.isArray(d.cultures)) return say('Ce n\'est pas une copie Sticky', `« ${nm} » ne contient pas de données Sticky.`);
-  const r = readBackup(d);
-  openSheet(`<h2>Restaurer cette copie ?</h2><div class="card"><p>${plur(d.cultures.length, 'culture')}</p><p>${plur((d.seeds || []).length, 'sachet')} de graines</p><p>${(d.ferts || []).length} engrais</p><p>${r.list ? plur(r.list.length, 'photo') : 'Pas de photos dans ce fichier : les tiennes restent'}</p></div>
+  const r = readBackup(d), known = new Set(d.cultures.map(c => c && c.id)), lost = r.list ? 0 : PH.filter(p => !known.has(p.cid)).length;
+  openSheet(`<h2>Restaurer cette copie ?</h2><div class="card"><p>${plur(d.cultures.length, 'culture')}</p><p>${plur((d.seeds || []).length, 'sachet')} de graines</p><p>${(d.ferts || []).length} engrais</p><p>${r.list ? plur(r.list.length, 'photo') : PH.length ? `Copie sans photos : ${PH.length > 1 ? `les ${PH.length} de ce téléphone restent` : 'celle de ce téléphone reste'}` : 'Copie sans photos'}</p></div>
     ${r.bad ? `<p style="color:var(--red);margin-top:12px">${plur(r.bad, 'photo')} de cette copie ${r.bad > 1 ? 'sont illisibles et ne seront pas restaurées' : 'est illisible et ne sera pas restaurée'}.</p>` : ''}
-    <p class="small mute" style="margin-top:12px">Elle remplace tout ce qu'il y a dans l'appli. Si quelque chose rate, tes données actuelles restent.</p>
+    ${lost ? `<p style="color:var(--red);margin-top:12px">${plur(lost, 'photo')} de ce téléphone ${lost > 1 ? 'appartiennent' : 'appartient'} à une culture absente de cette copie : ${lost > 1 ? 'elles resteront' : 'elle restera'} dans l'Album, sans culture.</p>` : ''}
+    <p class="small mute" style="margin-top:12px">Elle remplace ${r.list ? 'tout ce qu\'il y a' : 'tout, sauf les photos,'} dans l'appli. Si quelque chose rate, tes données actuelles restent.</p>
     <div class="btns"><button class="btn main" id="rsGo" style="flex:1">Restaurer</button><button class="btn" id="cancel" style="flex:1">Annuler</button></div>`, () => {
     $('#cancel').onclick = () => closeSheet();
     $('#rsGo').onclick = async e => {
