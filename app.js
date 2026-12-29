@@ -4,7 +4,7 @@ const IMPORT_LINK = (location.hash || '').startsWith('#import=') ? location.hash
 if (IMPORT_LINK) history.replaceState(null, '', location.pathname + location.search);
 // ---------- Données (stockées sur le téléphone) ----------
 const KEY = 'mes-cultures-v1';
-const APP_V = '0.98'; // 0.9 = 1re version en ligne, puis 0.91, 0.92… jusqu'à 1.0
+const APP_V = '0.99'; // 0.9 = 1re version en ligne, puis 0.91, 0.92… jusqu'à 1.0
 const blank = () => ({ cultures: [], seeds: [], ferts: [], notes: [], memos: [], done: {}, set: { dur: 90, flo: 60, floLen: 60, water: 3 } });
 let S = load();
 function load() {
@@ -754,6 +754,10 @@ function vReglages() {
     <label style="margin:0"><span>Arrosage proposé tous les (jours, 0 = aucun)</span><input type="number" inputmode="numeric" id="sWater" value="${esc(S.set.water)}"></label>
     <p class="hint" style="margin:8px 0 0">Les durées de croissance et de floraison se règlent dans chaque culture : la floraison se calcule toute seule d'après les graines choisies.</p>
   </div>
+  <h2>Jarvis</h2>
+  <div class="card"><p class="small mute">Envoie à ton panneau de contrôle le planning complet des cultures en cours, par un mail à toi-même. À refaire quand tu changes une date, l'arrosage ou un engrais.</p>
+    <p class="small" style="margin-top:8px">Dernier envoi : <b>${dayTxt(S.set.lastJarvis)}</b></p>
+    <div class="btns"><button class="btn" id="jarvis" style="flex:1">Envoyer à Jarvis</button></div></div>
   <h2>Copie de secours</h2>
   <div class="card"><p class="small mute">Tout est enregistré dans le téléphone, nulle part ailleurs. Si tu effaces les données de Chrome pour l'appli ou changes de téléphone, tout part. Fais souvent une copie légère, et de temps en temps une complète avec les photos.</p>
     <p class="small" style="margin-top:8px">Dernière légère : <b>${dayTxt(S.set.lastLight)}</b><br>Dernière complète : <b>${dayTxt(S.set.lastBackup)}</b></p>
@@ -1587,7 +1591,7 @@ function route() { return (location.hash || '').slice(1); }
 function render() {
   if (seedTotal() > seedLimit() && !S.set.seedArmed) { S.set.seedArmed = 1; save(); }
   const r = route(), y = scrollY;
-  $('#app').innerHTML = r.startsWith('journal-') ? vJournalOne(r.slice(8)) : r.startsWith('stats-') ? vStatsOne(r.slice(6)) : r.startsWith('culture-') ? vCultureOne(r.slice(8)) : r.startsWith('recolte-') ? vRecolteOne(r.slice(8)) : r.startsWith('bocal-') ? vBocal(r.slice(6)) : (VIEWS[r] || vHome)();
+  $('#app').innerHTML = r.startsWith('journal-') ? vJournalOne(r.slice(8)) : r.startsWith('stats-') ? vStatsOne(r.slice(6)) : r.startsWith('culture-') ? vCultureOne(r.slice(8)) : r.startsWith('recolte-') ? vRecolteOne(r.slice(8)) : r.startsWith('bocal-') ? vBocal(r.slice(6)) : r.startsWith('jour-') ? vJour(r.slice(5)) : (VIEWS[r] || vHome)();
   scrollTo(0, y);
   drawNav(r);
   document.body.style.zoom = num(S.set.fs) > 1 ? S.set.fs : '';
@@ -1829,6 +1833,60 @@ function askDelete(what, doIt) {
 
 // ---------- Copie de secours et agenda du téléphone ----------
 const download = (name, text, type) => dlBlob(name, new Blob([text], { type }));
+// ---------- Résumé pour Jarvis (panneau de contrôle) ----------
+// Un mail à soi-même : quelques lignes lisibles, puis un bloc STICKY-JARVIS-1 (JSON, deflate-raw, base64url) que Jarvis décode.
+// Jamais de photos, de variétés, de stock ni de notes. Format décrit dans README.md.
+function jarvisData() {
+  const t = today(), cs = S.cultures.filter(c => c.start && !cut(c)), taches = [];
+  const ev = byDay(allEvents().filter(e => cs.includes(e.c) && e.d >= addD(t, -7)));
+  for (const d of Object.keys(ev).sort()) for (const c of cs) {
+    const es = ev[d].filter(e => e.c === c), rows = taskState(es);
+    const lien = d + '~' + c.id, arr = rows.filter(x => x.e.t !== 'cure'), cure = rows.filter(x => x.e.t === 'cure');
+    if (arr.length) {
+      const o = { id: 'a~' + lien, d, c: c.id, quoi: es.some(e => e.t === 'water') ? 'Arroser' : 'Engrais', fait: arr.every(x => x.ok) };
+      const fs = es.filter(e => e.t === 'fert').map(e => e.f.name + doseTxt(e).replace(' · ', ' '));
+      if (fs.length) o.engrais = fs;
+      taches.push(o);
+    }
+    if (cure.length && d <= addD(t, 60)) taches.push({ id: 'b~' + lien, d, c: c.id, quoi: 'Ouvrir les bocaux', fait: cure.every(x => x.ok) });
+  }
+  return { v: 1, envoi: new Date().toISOString(), jour: t, appli: APP_V, cultures: cs.map(c => ({ id: c.id, nom: c.name, debut: c.start, floraison: c.flo || null, fin: c.end || null })), taches };
+}
+async function jarvisText(o) {
+  const z = new Uint8Array(await new Response(new Blob([JSON.stringify(o)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+  let bin = ''; for (const b of z) bin += String.fromCharCode(b);
+  const code = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const next = o.taches.filter(x => !x.fait && x.d >= o.jour).slice(0, 3);
+  return [`Résumé Sticky du ${dayTxt(o.jour)}`, ...o.cultures.map(c => `${c.nom} : début ${dayTxt(c.debut)}${c.floraison ? ', floraison ' + dayTxt(c.floraison) : ''}${c.fin ? ', fin prévue ' + dayTxt(c.fin) : ''}`),
+    ...next.map(x => `${fmt(x.d)} : ${x.quoi}${x.engrais ? ' + ' + x.engrais.join(', ') : ''}`), '', 'Ne modifie pas la suite, elle est pour Jarvis.', 'STICKY-JARVIS-1', ...code.match(/.{1,64}/g), 'FIN-STICKY'].join('\n');
+}
+async function jarvisSheet() {
+  const o = jarvisData();
+  if (!o.cultures.length) return toast('Aucune culture en cours à envoyer');
+  let txt; try { txt = await jarvisText(o); } catch (e) { return say('Résumé impossible', e.message); }
+  const todo = o.taches.filter(x => !x.fait).length, last = o.taches.length ? o.taches[o.taches.length - 1].d : null, title = 'Sticky pour Jarvis ' + o.jour, can = !!navigator.share;
+  openSheet(`<h2>Envoyer à Jarvis</h2>
+    <div class="card">${o.cultures.map(c => `<p><b>${esc(c.nom)}</b></p>`).join('')}<p>${plur(todo, 'tâche')} à venir ou en retard${last ? ', jusqu\'au ' + dayTxt(last) : ''}</p></div>
+    <p class="small mute" style="margin-top:12px">${can ? 'Choisis Gmail et envoie le mail à toi-même, sans changer le texte.' : 'Copie le texte, puis colle-le dans un mail à toi-même.'} Dedans : le nom des cultures, les dates, les arrosages et les engrais avec leurs doses. Pas de photos, de variétés, de stock ni de notes.</p>
+    <div class="btns">${can ? '<button class="btn main" id="jvSend" style="flex:1 1 100%">Envoyer par mail</button>' : ''}<button class="btn${can ? '' : ' main'}" id="jvCopy" style="flex:1 1 100%">Copier le texte</button><button class="btn" id="cancel" style="flex:1">Fermer</button></div>`, () => {
+    $('#cancel').onclick = () => closeSheet();
+    const noted = m => { S.set.lastJarvis = today(); save(); closeSheet(); render(); toast(m); };
+    if (can) $('#jvSend').onclick = async () => {
+      try { await navigator.share({ title, text: txt }); } catch (e) { return e && e.name === 'AbortError' ? null : toast('Le partage n\'a pas marché : copie le texte'); }
+      noted('Résumé transmis. Vérifie que le mail est bien parti');
+    };
+    $('#jvCopy').onclick = async () => { try { await navigator.clipboard.writeText(txt); } catch (e) { return toast('Copie refusée par le téléphone'); } noted('Texte copié'); };
+  });
+}
+// ouvert par Jarvis avec #jour-AAAA-MM-JJ : les tâches de ce jour, à cocher ici. Le lien ne coche jamais rien tout seul.
+function vJour(d) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(d) || ds(pd(d)) !== d) return vHome();
+  const es = (byDay(allEvents())[d] || []).slice().sort((a, b) => ORDER[a.t] - ORDER[b.t]);
+  return `${top(d === today() ? 'Aujourd\'hui' : 'À valider')}<h2 style="text-transform:capitalize;margin-top:0">${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}</h2>
+  <div class="card">${es.length ? dayRows(es) : '<p class="mute">Rien ce jour-là.</p>'}</div>
+  <p class="mute small" style="margin-top:12px">Coche ce que tu as fait. Dans Jarvis, enlève aussi la tâche : il ne voit pas ce que tu coches ici avant le prochain envoi.</p>
+  <div class="btns"><a class="btn" href="#agenda">Voir l'agenda</a></div>`;
+}
 function exportIcs() {
   const h = (S.set.icsH || '18:00').replace(':', '') + '00', t = today(), lim = addD(t, 60);
   const ev = allEvents().filter(e => e.d >= t && e.d <= lim);
@@ -2174,6 +2232,7 @@ document.addEventListener('click', e => {
     case 'exp': return backupSheet();
     case 'imp': filePick = true; picking = true; IMP.value = ''; return IMP.click();
     case 'ics': return exportIcs();
+    case 'jarvis': return jarvisSheet();
     case 'chCode': return lockScreen(true);
     case 'chRecov': return lockScreen(true, 'recov');
     case 'install': deferredInstall && deferredInstall.prompt(); deferredInstall = null; return render();
